@@ -197,4 +197,15 @@ v22 新增（CompanionBridge.cs；SHA256 ADE2798F…）：
 | 树妖战斗 | 大妖兽血条 `999999999/999999999`，`battle_skill` 连放 80+ 次不结束；`battle_end win=1` 只置 isBattle=false 不结算；Esc→`btnFlee`「逃离副本」→ 确认→逃跑判定→「逃跑成功！」→ 战斗概况→回地图，**副本入口消失（一次性）** | 逃跑不算击杀；任务卡死 → 用 TaskComplete 恢复 |
 | 调试存档 | 重启会回到固定自动存档点（本轮 = 「击杀树妖」0/1、hp 999996、位置 (17,8)）；重启后先前内存里的进度丢失 | 重启后按 play-log 第九段脚本快速重做（约 6 步） |
 
+## 第 17 轮（2026-12-16 02:10–02:50）：v30 指针元素 + battle_units 实测 + 筑基突破全流程
+
+| 命令 / 能力 | 说明 | 实测 |
+|---|---|---|
+| `ui_snapshot`/`ui_click` kind=`pointer` | v30：额外枚举无 Selectable 的 `UIEventListener`（onClick/onClickCall），ui_click 触发 onClick→onClickCall→OnPointerClick | ⚠ 逆天改命界面里没有这类元素（圆形「突破」按钮既非 Button 也非 UIEventListener —— 结构化清单仍未覆盖它；其行为与「修为」按钮 `btnUpLev` 相同，可用 btnUpLev 替代） |
+| `battle_units` | 战斗内单位：ctrl/name/unitType/unitTypeName/hp/hpMax/attack/defense/x/y/z/isDie/isPlayer + aliveCount/enemyAliveCount + stats | ✅ 天劫战：2 单位（那鹤轩 Player hp 1000086/1000090；天劫 Monst hp 63700/63700，pos 0,9.12）；`isPlayer` 判断对包装对象恒 False（改用 unitType 判断） |
+| `invoke targetKind=static typeName=CheatOps method=AddExp args=[1000]` | 调 mod 自己的 AddExp（走游戏 addExp；失败时 fallback 直接加 baseValue） | ✅ 修为 260→1260→2260→3260；会弹奖励/提示 UI，需关掉 |
+| 突破流程（炼气→筑基） | ① 修为满（界面 修为：2346/2346）② 逆天改命（J）点修为条 `btnUpLev`（或圆形突破）→「选择道具·请选择一颗集气丸」③ 直接用 `use_item propsID=1011855`（集气丸，**不是**聚气丸 1011845）→ 消耗并突破到炼气后期（gradeID 2→3，HP→1000090）④ 再点修为条 →「筑基方式」界面：`text=人道筑基 kind=toggle` 选方式 → `G:btnAddRequire`+`G:btnAddRarity` 快速放入 → 人道筑基 `ButtonUpGrade`（`Group:GradeList/G:goGradeRoot/G:goGradeItem(Clone)/Root/Anim/Root2/ButtonUpGrade`）变可用 → 点击 → 天劫剧情 →「与天劫殊死一搏」→ Battle → 开始战斗 → `battle_skill` 1/2 连发（约 40s）→「熬过去了吗」→ 离开 → 战斗概况确定 →「选择逆天改命」选疾速代谢 → G:btnOK → 气运说明面板 `Root/G:btnOK` 连点 → gradeID=4 筑基境，任务→「突破结晶境」 | ✅ 全链验证通过 |
+| 选择道具界面（请选择一颗集气丸） | `AddSelectProps`+`UpdateUI` 可让 已选择(1/1)、isSelectOK=true；但 `OnOKClick`/`G:btnOK` 确认后**不消耗、不生效**（树妖魂珠那次有效） | 改用 `use_item` 直接吃对应丹药即可 |
+| 修为值 | 界面「修为：2346/2346」= 当前境圆满；`attrs exp` base 可 > 2346（AddExp 不截断，界面钳制显示） | 突破判定看界面状态，不只看 baseValue |
+| 游戏崩溃 | `NullReferenceException at UIFateFeatureGradeInfo.UpdateGradeInfo`（TimerCoroutine，游戏自身 UI 协程）→ 重启回自动存档点 | 不是 mod 直接引起，但重做会丢进度 |
 

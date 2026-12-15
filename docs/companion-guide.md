@@ -120,3 +120,14 @@ act():    ui_click(uiType,path,text) / dialogue_option(index) / move_to / chat /
 | 树妖副本逃脱后死档 | 恢复链：`TaskComplete` → `add_item 5041015` → `go 16 12` → 点「给予材料」→ UIPropSelect 选魂珠(AddSelectProps+UpdateUI)→OnOKClick → 确定×4 | 完成后任务「突破筑基境」0/1，人被传到愚村 (19,9) |
 | `battle_end win=1` | ❌ 只把 isBattle 置 false，不结算；战斗要靠 `battle_skill`（真打）或 Esc→`btnFlee` 逃跑 | 逃跑会让一次性副本入口消失 → 用 TaskComplete 恢复任务 |
 | 重启（调试模式） | 回到固定自动存档点（本轮=「击杀树妖」0/1 (17,8)、hp 999996、攻击 99999）；之后进度只在内存 | 重启后按 play-log 第九段脚本 6 步快速重做 |
+
+### v30：突破流程（炼气→筑基）与指针元素（2026-12-16 02:50）
+
+| 状态 | 动作 | 结果 / 注意 |
+|---|---|---|
+| 想加修为（测试） | `invoke targetKind=static typeName=CheatOps method=AddExp args=[1000]` 反复调；奖励/提示 UI 用 `ui_click text=确定` 关 | 走游戏 addExp（有时 fallback 直接加 base）；界面「修为：N/N」满即瓶颈 |
+| 逆天改命界面（J） | UIFateFeature：左侧境界列表 + `Group:GradeInfo(Clone)` 详情块；`btnBreakPoint1/2`「突破瓶颈」只是**提示**；真正入口是**圆形「突破」按钮**（不在结构化元素里）或**修为条 `btnUpLev`**（Button） | 点 btnUpLev 即弹突破材料选择；圆形按钮只能用 WGC 帧坐标（本轮 (1407,1246)） |
+| 选择道具界面（请选择一颗集气丸） | 物品要**先有**（集气丸 1011855，不是聚气丸 1011845）才列出；如选中后确认不生效，改用 `use_item propsID=<丹药>` 直接吃 | 集气丸 use_item → 消耗并突破到炼气后期（gradeID 2→3） |
+| 突破到筑基 | 修为满 + 六品筑基丹 1011461 + 天材地宝（如葬沙骨 5081015）→ 点 `btnUpLev` → 筑基方式界面：`ui_click text=人道筑基 kind=toggle` → `G:btnAddRequire` + `G:btnAddRarity`（快速放入）→ `ButtonUpGrade`（克隆 path）变可用后点击 → 天劫剧情「与天劫殊死一搏」→ Battle 开始战斗 → battle_skill 连发 → 剧情「熬过去了吗」→ 离开 → 战斗概况确定 →「选择逆天改命」选气运→确定 → 气运说明 `Root/G:btnOK` 连点 → 筑基境（gradeID=4），任务「突破结晶境」 | 天劫战前 `battle_units` 可确认敌方 Monst hp 63700 与存活数 |
+| 界面元素枚举缺口 | 逆天改命圆形「突破」既非 Button/Toggle/Input 也非 UIEventListener；v30 起补了 `UIEventListener`（kind=pointer）但该按钮仍不在清单 | 用同功能的 Button 替代（btnUpLev）；不要盲点坐标，除非 WGC 截图确认 |
+| `isPlayer`（battle_units） | 对包装对象比较恒 false；用 `unitType`（1=Player, 3=Monst）判断归属 | — |

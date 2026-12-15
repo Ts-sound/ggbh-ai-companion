@@ -1985,6 +1985,7 @@ namespace MOD_GGBH01
                 if (sel != null) interactable = sel.IsInteractable();
             }
             catch { }
+            if (kind == "pointer") interactable = active;
             string path = "?";
             try { path = ElementPath(go.transform, root); } catch { }
             string nm = "?";
@@ -2048,8 +2049,18 @@ namespace MOD_GGBH01
                         AppendElement(sb, ref firstEl, "input", inputs[i].gameObject, root, ex);
                         total++;
                     }
+                    UIEventListener[] listeners = go.GetComponentsInChildren<UIEventListener>(true);
+                    for (int i = 0; i < listeners.Length && total < 400; i++)
+                    {
+                        try { if (listeners[i].GetComponent<UnityEngine.UI.Selectable>() != null) continue; } catch { }
+                        string ex = "";
+                        try { if (listeners[i].onClick != null) ex += "onClick;"; } catch { }
+                        try { if (listeners[i].onClickCall != null) ex += "onClickCall;"; } catch { }
+                        AppendElement(sb, ref firstEl, "pointer", listeners[i].gameObject, root, ex);
+                        total++;
+                    }
                     sb.Append("]}");
-                    if (total >= 300) break;
+                    if (total >= 400) break;
                 }
             }
             catch (Exception ex) { Debug.LogError("[GGBH01] ui_snapshot error: " + ex); }
@@ -2119,6 +2130,30 @@ namespace MOD_GGBH01
                         if (!can) return ProbeResult(false, id, "rejected", "element_not_interactable", null);
                         try { tog.isOn = !tog.isOn; } catch { }
                         string data = "{\"clicked\":true,\"uiType\":" + MiniJson.Quote(tn) + ",\"path\":" + MiniJson.Quote(path) + ",\"text\":" + MiniJson.Quote(txt) + "}";
+                        return ProbeResult(true, id, "ok", null, data);
+                    }
+                    UIEventListener[] listeners = go.GetComponentsInChildren<UIEventListener>(true);
+                    for (int i = 0; i < listeners.Length; i++)
+                    {
+                        if (!string.IsNullOrEmpty(wantKind) && wantKind != "pointer") break;
+                        UIEventListener el = listeners[i];
+                        try { if (el.GetComponent<UnityEngine.UI.Selectable>() != null) continue; } catch { }
+                        string path = "";
+                        try { path = ElementPath(el.gameObject.transform, root); } catch { }
+                        string txt = ElementText(el.gameObject);
+                        bool pathHit = string.IsNullOrEmpty(wantPath) || path == wantPath;
+                        bool textHit = string.IsNullOrEmpty(wantText) || txt == wantText || txt.Contains(wantText);
+                        if (!pathHit || !textHit) continue;
+                        if (matchNo < wantIdx) { matchNo++; continue; }
+                        bool can = false;
+                        try { can = el.gameObject.activeInHierarchy && el.enabled; } catch { }
+                        if (!can) return ProbeResult(false, id, "rejected", "element_not_interactable", null);
+                        bool fired = false;
+                        try { if (el.onClick != null) { el.onClick.Invoke(); fired = true; } } catch { }
+                        try { if (el.onClickCall != null) { el.onClickCall.Invoke(); fired = true; } } catch { }
+                        if (!fired) { try { el.OnPointerClick(null); fired = true; } catch { } }
+                        Debug.Log("[GGBH01] ui_click pointer ui=" + tn + " path=" + path + " text=" + txt + " fired=" + fired);
+                        string data = "{\"clicked\":true,\"pointer\":true,\"uiType\":" + MiniJson.Quote(tn) + ",\"path\":" + MiniJson.Quote(path) + ",\"text\":" + MiniJson.Quote(txt) + "}";
                         return ProbeResult(true, id, "ok", null, data);
                     }
                 }

@@ -22,4 +22,25 @@
 - 调试存档点：重启会回到「击杀树妖」0/1 阶段（调试模式自动存档点），之后的进度只在当前进程内——**重启后可按上面的脚本快速重做**（TaskComplete→add 5041015→go 16,12→给予材料→AddSelectProps→UpdateUI→OnOKClick→对话确定）。
 - 下一步：读屏看「突破筑基境」怎么触发（可能需要灵石/材料/修炼/找 NPC），继续推进。
 
+## 2026-12-16 第十段（02:10–02:50 突破筑基境：+1000 修为 → use_item 集气丸 → 筑基方式 → 天劫 → 逆天改命 → 筑基境）
+
+| 时间 | 当前状态（读屏） | 动作 | 观察 / 结论 |
+|---|---|---|---|
+| 02:10 | 任务「突破筑基境」0/1；gradeID=2（炼气中期） | 用户指导：测试允许金手指改属性/物品/传送；**修为要用「+1000 灵气」的加值方法**，不是直接 set | — |
+| 02:20 | 修为 260 | `invoke targetKind=static typeName=CheatOps method=AddExp args=[1000]` 连发 → 260→1260→2260→3260；出现奖励 UI「减少修为 -660 / 1340/1340」等（点确定关掉）；界面「修为：2346/2346」 | AddExp 走游戏 addExp（Player.log 有时 `addExp fallback direct`）；修为值被游戏自身处理，不是 set_attr |
+| 02:22 | 逆天改命（`btnFateFeature`=J）打开：UIFateFeature（左侧境界列表 + `Group:GradeInfo(Clone)` 详情块） | 读界面：下方「突破瓶颈」是**提示**（`btnBreakPoint1/2`），点它/点修为条 `btnUpLev` 都弹「选择道具·请选择一颗集气丸」；圆形「突破」按钮 WGC 截图在 (1407,1246) 帧坐标（不在 Button/Toggle/Input 清单内） | ⚠ 误以为「突破瓶颈」是可点按钮；实际突破入口是圆形「突破」/修为条/突破瓶颈提示都指向同一流程 |
+| 02:24 | 选择界面「请选择一颗集气丸」 | 先加 集气丸 1011855（**≠ 聚气丸 1011845**），列表才出现；`AddSelectProps`+`UpdateUI` → 已选择(1/1)、isSelectOK=true → `OnOKClick`/点 G:btnOK | 界面关闭但**集气丸未消耗、修为/境界/任务无变化**（与树妖魂珠那次的成功不同；改走 `use_item`） |
+| 02:26 | 背包有集气丸 | `use_item propsID=1011855`（聚气丸是 1011845） | isCreate=9, createAction=0 → 集气丸被消耗 → 弹出突破方式面板（Toggle 炼气中期/炼气后期 + 天道/地道/人道筑基）→ **自动突破到炼气后期**：gradeID 2→3、HP→1000090、HUD 显示「炼气后期」；任务仍「突破筑基境」0/1 |
+| 02:30 | 修为 3260（界面 2346/2346），加 六品筑基丹 1011461、葬沙骨 5081015 | 点修为条 `btnUpLev` → 出现「筑基方式」界面（`Group:GradeList/...`，文本 天道/地道/人道筑基 成功率100%）：Toggle `Group:GradeList/G:goGradeRoot/G:goGradeItem(Clone)/Root/Anim/Toggle`（选 人道筑基）→ `G:btnAddRequire`、`G:btnAddRarity`（快速放入）→ 人道筑基 `ButtonUpGrade` 从 active=False 变 **True**（`Group:GradeList/G:goGradeRoot/G:goGradeItem(Clone)/Root/Anim/Root2/ButtonUpGrade`） | 选 Toggle 时 `ui_click` 用 `text=人道筑基 kind=toggle` 即可（三克隆同 path，用 text 区分）；快速放入后按钮变可点 |
+| 02:32 | ButtonUpGrade 可点 | `ui_click path=.../Root/Anim/Root2/ButtonUpGrade text=人道筑基` | 弹出天劫剧情「轰轰轰！…护体材料承受不住…」→ 按钮「与天劫殊死一搏」→ 进入 Battle 场景（battle=True，倒计时 30） |
+| 02:34 | 天劫战 | 点「开始战斗」→ `battle_units` 读单位：`那鹤轩`(UnitCtrlBase, type1 Player, hp 1000086/1000090, pos 3,4.8)、`天劫`(Monst, hp 63700/63700, pos 0,9.12)；`enemyAliveCount=1`；`stats{playerHitCount:2}` → `battle_skill` 1/2 连发约 70 次（40s）→ 结束后剧情「轰！只见最后一道天雷劈下…终于熬过去了吗」→ 点「离开」→ 战斗概况（迷雾竹林 00:03，承受伤害 34）→ `Root/Item1/G:btnOK` 确定 → 回地图 | ✅ `battle_units` 首次实测通过（能读到敌方/己方 hp、坐标、类型、存活数） |
+| 02:38 | 回地图 (19,9)，界面「选择逆天改命」（疾速代谢 on/双修大法 off；`Root/Button/G:goOK/G:btnOK` 确定 / `G:btnRefresh` 重塑） | 保留疾速代谢 → 点确定 | 出现气运说明文本面板（button `Root/G:btnOK`，文本「在你突破后…」）→ 连点 `Root/G:btnOK` 走完所有说明 → **gradeID=4（筑基初期）**、HP 1000336、任务变「**突破结晶境**」0/1 |
+| 02:40 | 游戏中途崩溃一次 | Player.log：`NullReferenceException at UIFateFeatureGradeInfo.UpdateGradeInfo`（TimerCoroutine）→ 只能重启（自动存档回「击杀树妖」）→ 重放到「突破筑基境」后重试 | 崩溃是游戏自身 UI 协程 NRE；重做脚本见第九段（`TaskComplete`→`add 5041015`→go 16,12→给予材料→UIPropSelect 结构化选→确定×4） |
+
+## 当前状态（截至 2026-12-16 02:50）
+
+- 游戏在跑（v30），SceneMap 愚村 (19,9)，**筑基境初期**（gradeID=4），HP 1000336/1000336，修为 3260，任务「**突破结晶境**」0/1。
+- 调试存档重启仍回「击杀树妖」；本轮所有校验以当前进程为准。
+- 下一步：读「突破结晶境」desc → 继续用 `CheatOps.AddExp`(+1000) 加修为、`add_item` 材料、`use_item` 突破、必要时传送。
+
 ## 待续
