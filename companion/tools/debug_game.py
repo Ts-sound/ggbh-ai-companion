@@ -39,8 +39,8 @@ except Exception:
 DEFAULT_EXE = Path(r"G:\game\Tale of Immortal 1.2.104.259\guigubahuang.exe")
 BRIDGE = "http://127.0.0.1:18765"
 PLAYER_LOG = Path.home() / "AppData" / "LocalLow" / "guigugame" / "guigubahuang" / "Player.log"
-SHOTS_DIR = Path(__file__).parent / "debug_shots"
-TEMPLATES_DIR = Path(__file__).parent / "templates"
+SHOTS_DIR = Path(__file__).resolve().parent.parent / "debug_shots"
+TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 
 # 全自动 flow(模板匹配):公告确定(可选) -> 模组 -> 制作模组 -> 编辑 -> 进入游戏调试 -> 是 -> 进入八荒 -> 第一个存档
 FLOW_STEPS = [

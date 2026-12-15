@@ -19,8 +19,8 @@ except Exception:
     pass
 
 BRIDGE = "http://127.0.0.1:18765"
-OUT = Path(__file__).parent / "debug_shots"
-TPL = Path(__file__).parent / "templates" / "battle_confirm.png"
+OUT = Path(__file__).resolve().parent.parent / "debug_shots"
+TPL = Path(__file__).resolve().parent.parent / "templates" / "battle_confirm.png"
 R: dict = {}
 UID = "WIasf7"
 

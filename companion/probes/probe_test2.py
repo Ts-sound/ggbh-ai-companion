@@ -17,7 +17,7 @@ except Exception:
     pass
 
 BRIDGE = "http://127.0.0.1:18765"
-OUT_DIR = Path(__file__).parent / "debug_shots"
+OUT_DIR = Path(__file__).resolve().parent.parent / "debug_shots"
 results: dict = {}
 
 
