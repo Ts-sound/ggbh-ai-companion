@@ -75,8 +75,25 @@ TALK_ORDER = ("确定", "继续", "前往", "调查", "查看", "进入")
 
 
 def talk(n: int = 20):
-    """推进剧情对话：有选项按偏好选（无匹配选第 1 项）；无选项点 G:btnNext；直到对话结束。"""
+    """推进剧情对话：有选项按偏好选（无匹配选第 1 项）；无选项点 G:btnNext；直到对话结束。
+    遇到「本月时间不足/是否跳过本月」弹窗会自动点「是」。"""
     for i in range(n):
+        # 先处理月不足弹窗（会挡住对话推进）
+        snap = (cmd("ui_snapshot").get("data") or {})
+        popup = None
+        for u in snap.get("uis") or []:
+            for e in u.get("elements") or []:
+                if (e.get("active") and e.get("interactable") and e.get("text") == "是"
+                        and (e.get("path") or "").endswith("G:imgBg/G:btn1")):
+                    popup = {"uiType": u.get("type"), **e}
+                    break
+            if popup:
+                break
+        if popup:
+            print("talk: [月不足弹窗] 点 是 跳过本月")
+            click_element(popup)
+            time.sleep(1.8)
+            continue
         d = (cmd("dialogue_state").get("data") or {})
         if not d.get("active"):
             print(f"talk end at {i}")
