@@ -154,6 +154,32 @@ v22 新增（CompanionBridge.cs；SHA256 ADE2798F…）：
 - 修炼技能：`Root/Group:Skill/ActionMartial/G:btnMartialTrain`（「修炼技能」），引导文本「进入修炼技能界面 / 选择一个可修炼的技能，点击 修炼」；**需要下品魂石 5021413**（可用 add_item 加）。
 - `use_item`（v23）创建的 UnitActionPropMartialStudy 不产生可见效果（isCreate=0 createAction=0），直接调 StudyActionMartialProp 才是有效学习。
 
+## 第 15 轮（2026-12-16 01:10–01:35）：v26/v27 通用改数据接口 + 重战武罗获胜
+
+新增命令（v27，一次补齐「所有能改的数据」后冻结）：
+
+| 命令 | 说明 | 实测 |
+|---|---|---|
+| `set_attr{field,value,unitID?}` | 按字段名设置玩家/任意单位 `WorldUnitDynData` 的 DynInt（`baseValue`；exp/immortalPoint 走 CheatOps.SetAttr 的专门处理） | 未单独测（走 `god`/`attrs` 验证了同一套 FindDynInt 代码） |
+| `attrs{match?,unitID?}` | 列出单位全部 DynInt 字段：`field/label/base/value`，可按字段名或中文名过滤；不走会崩的 `get` | `attrs match=attack` → `attack base 22 value 25`；god 后 `base 99999 value 99999`（DynInt 上限 99999）；`attrs match=hp` → hp/hpMax 999999 ✓ |
+| `set{targetKind=player\|unit\|static\|gprop, unitID?, typeName?, prop?, path, value}` | 通用反射写：按点路径写任意属性/字段；末级是 DynInt 则写 baseValue；其它按类型转换（int/float/bool/string/enum/Vector2Int…）；只读/类型不符返回 rejected | 仅编译通过，未实测（需要时优先用它） |
+| `remove_item{propsID\|soleID,count}` | 删背包物品：`propData.DelProps(soleID[,count])` / `DelProps(propsID,count)` | 未实测 |
+| `god`（改进） | 现在同时把 **attack=999999**（实际被 DynInt 限成 99999）与 hp/hpMax/defense=999999 | `attrs` 验证：attack base 22→99999，hp/hpMax 999999 ✓ |
+
+战斗结论（重战武罗）：
+
+- 之前「战败」的原因是技能没命中/没打够伤害（`battle_skill` 只是 `inputCtrl.UseSkill(MartialType)`，不瞄准）；`god` 只加血防时伤害仍打不动。
+- v27 起 `god` 把攻击也拉满（99999）+ `battle_skill type=1/2` 每 0.45s 轮换 → 3–4 次技能即结束战斗，**「你最终战胜了武罗！」**（战斗概况：造成伤害 510、耗时 00:01、受击 1 次）✓
+- `battle_end win=1`：能把 `isBattle` 置 false，但**不会触发胜利结算**（场景停在 Battle、无对话、任务不变），只能当「中止战斗」用；战斗要靠真打。
+- `battle_exit`：从 Battle 场景强退回 SceneMap；不会重开事件（需走开再回到 (16,12) 重新触发确认框）。
+- `god` 改的是持久 `baseValue`，战斗结束不恢复（战斗后 hp 999996/999999、攻击 99999 残留到地图）。
+- 剧情路遇「女子被追杀」选「不救」（选项 index=1）可跳过战斗，无惩罚（至少本次如此）。
+
+其他观察：
+
+- `ui_click text=确定` 可点到事件面板的确认按钮（路径 `Root/G:goAnim/Grid/Image/G:goBtnRoot/G:goBtnItem(Clone)/Button`）；战斗概况的确认是 `Root/Item1/G:btnOK`（文字带空格「确 定」），按 text 匹配失败、要按 path。
+- 战后战胜武罗的剧情选项：「杀了它」/「询问前往外界的方法」→ 选后者推进到「你翻阅了书籍…」→ 新任务「击杀树妖」0/1 dest=(17,9)。
+- 调试模式存档不可用（用户说明）；「保存游戏」点了无落盘，重载/重启回到旧存档。
 
 
 

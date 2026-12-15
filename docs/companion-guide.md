@@ -93,3 +93,15 @@ act():    ui_click(uiType,path,text) / dialogue_option(index) / move_to / chat /
 - `ui_click_text` 能触发 `active=false` 的按钮（只按文字、不查 active），可用于探测隐藏按钮；`btnImmortal`（T）=仙法/器灵，不是修炼。
 - 游戏窗口被别的前台遮挡时用 WGC（`ctl.py wgc`）截图，不再用置顶/整屏截图。
 - 存档：ESC 菜单「保存游戏」= `G:goButton/Grid/Button/G:btnSave`；不保存退出会回档（本轮 23:15 踩过）。
+
+### v27：改属性 / 改任意数据 / 重战武罗（2026-12-16）
+
+| 状态 | 动作 | 结果 / 注意 |
+|---|---|---|
+| 想提升战力（血量/攻击/防御/灵力/资质…） | `attrs match=<字段或中文名>` 读当前值 → `set_attr field=<字段> value=<整数>`；或直接 `god`（一次性 hp/hpMax/defense/attack 拉满） | 实测：`god` 后 attack base=99999（DynInt 上限）、hp/hpMax=999999；`attrs match=attack` 可验证。NPC 可加 `unitID=` |
+| 改任意可达属性/字段（不是 DynInt 也能改） | `set targetKind=player|unit|static|gprop path=a.b.c value=<值>`（末级 DynInt 自动写 baseValue；其余按类型转换） | 只读/类型不符会 rejected；`get` 读 DynInt 仍会崩，用 `attrs` |
+| 战斗想赢（重战武罗等普通战） | `god`（攻击也满）→ 进入战斗点「开始战斗」→ 确认 `battle_diag.isBattle=true` → `battle_skill type=1/2` 每 0.45s 轮换 | 实测 3–4 次技能即胜（造成伤害 510）；之前没升攻击时伤害不足会败 |
+| 想跳过战斗 | ❌ 不要用 `battle_end win=1`：只把 isBattle 置 false，**不结算、不出对话、任务不变**，场景卡在 Battle | 用 `battle_exit` 退回地图；再走开回到事件格重新触发 |
+| 战胜武罗后的选项 | 「杀了它 / 询问前往外界的方法」→ 选「询问前往外界的方法」 | 走完对话 → 战斗概况 `Root/Item1/G:btnOK` → 新任务「击杀树妖」0/1 dest=(17,9) |
+| 路遇「女子被追杀」事件 | 对话选项「出手相救 / 不救」→ 选「不救」(`dialogue_option index=1`) | 无战斗直接结束 |
+| 调试模式（当前） | 存档不可用（用户说明）：别再点保存/重载排查；重启会回旧档 | 进度只在当前进程；文档要实时写 |
