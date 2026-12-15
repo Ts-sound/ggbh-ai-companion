@@ -1,0 +1,22 @@
+{
+  "host": "127.0.0.1",
+  "port": 8765,
+  "bridgeUrl": "http://127.0.0.1:18765",
+  "llm": {
+    "baseUrl": "https://api.example.com/v1",
+    "apiKey": "",
+    "model": "your-model",
+    "temperature": 0.7,
+    "maxTokens": 800,
+    "timeoutSec": 60
+  },
+  "persona": {
+    "name": "小灵",
+    "description": "陪伴玩家探索鬼谷八荒的同伴，说话简洁、有自己的判断，不替玩家做决定。"
+  },
+  "proactive": {
+    "enabled": true,
+    "minIntervalSec": 20,
+    "perTypeCooldownSec": 60
+  }
+}

@@ -1,0 +1,45 @@
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; flex-direction: column;
+  background: #0d1117; color: #e6edf3;
+  font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+}
+header {
+  display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+  padding: 12px 16px; background: #161b22; border-bottom: 1px solid #30363d;
+}
+.title { font-size: 18px; font-weight: 700; color: #f1c40f; }
+.statusbar { font-size: 13px; color: #8b949e; }
+.statusbar .ok { color: #3fb950; }
+.statusbar .bad { color: #f85149; }
+main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.chat { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.msg { max-width: 78%; padding: 10px 14px; border-radius: 14px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+.msg.user { align-self: flex-end; background: #1f6feb; color: #fff; border-bottom-right-radius: 4px; }
+.msg.assistant { align-self: flex-start; background: #21262d; border: 1px solid #30363d; border-bottom-left-radius: 4px; }
+.msg.system { align-self: center; background: transparent; color: #8b949e; font-size: 12px; padding: 2px 8px; }
+.suggestion {
+  margin: 0 16px 12px; padding: 14px 16px; border-radius: 12px;
+  background: #1c2333; border: 1px solid #f1c40f55;
+}
+.suggestion.hidden { display: none; }
+.suggestion h3 { margin: 0 0 6px; font-size: 15px; color: #f1c40f; }
+.suggestion p { margin: 4px 0; color: #c9d1d9; font-size: 14px; }
+.suggestion .meta { font-size: 12px; color: #8b949e; }
+.suggestion .actions { margin-top: 10px; display: flex; gap: 10px; }
+button {
+  background: #238636; color: #fff; border: 0; border-radius: 8px;
+  padding: 8px 16px; cursor: pointer; font-size: 14px;
+}
+button.secondary { background: #30363d; }
+button:disabled { opacity: .5; cursor: default; }
+#composer {
+  display: flex; gap: 10px; padding: 12px 16px;
+  background: #161b22; border-top: 1px solid #30363d;
+}
+#input {
+  flex: 1; background: #0d1117; color: #e6edf3; border: 1px solid #30363d;
+  border-radius: 8px; padding: 10px 12px; font-size: 15px; outline: none;
+}
+#input:focus { border-color: #1f6feb; }

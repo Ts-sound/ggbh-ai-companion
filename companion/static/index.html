@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI 游戏同伴</title>
+<link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+<header>
+  <div class="title">AI 游戏同伴</div>
+  <div id="statusbar" class="statusbar">连接中…</div>
+</header>
+<main>
+  <section id="chat" class="chat" aria-live="polite"></section>
+  <section id="suggestion" class="suggestion hidden"></section>
+</main>
+<form id="composer">
+  <input id="input" type="text" placeholder="输入消息，Enter 发送…" autocomplete="off" maxlength="4000" />
+  <button id="send" type="submit">发送</button>
+</form>
+<script src="/static/app.js"></script>
+</body>
+</html>

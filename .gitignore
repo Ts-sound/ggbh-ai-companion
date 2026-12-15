@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+companion/.venv/
+companion/debug_shots/
+companion/config.json
+__pycache__/
+.pytest_cache/
+*.pyc
+.DS_Store
