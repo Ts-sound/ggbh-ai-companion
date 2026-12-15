@@ -17,7 +17,8 @@ companion/
 │   └── ggbh/
 │       ├── bridge.py   # 桥接 HTTP 客户端：cmd() / state() / health()
 │       ├── screen.py   # 结构化读屏：dump/hud/read_anima/find_button
-│       └── actions.py  # 动作：go/click/adv/talk/fight/scan/watch/shot
+│       ├── actions.py  # 动作：go/click/adv/talk/fight/scan/watch/shot
+│       └── capture.py  # WGC 按窗口截图（wgc）+ 帧坐标真实点击（wgcclick）
 ├── probes/             # 历史接口实测脚本（第 1–11 轮），只留档；README 有轮次表
 ├── play/               # 主线游玩脚本（整段自动流程）
 └── debug_shots/        # 运行产物：截图、probe/play 日志（体积大，按需保留）
@@ -60,12 +61,17 @@ uv run python tools/ctl.py talk 15                    # 推进剧情对话（选
 uv run python tools/ctl.py fight 40                   # 战斗技能左右槽轮换直到结束
 uv run python tools/ctl.py scan 18 9 --radius 6 --threshold 20   # 按环扫 HUD 灵气值
 uv run python tools/ctl.py watch 2 5                  # 每 2 秒读屏 5 次
-uv run python tools/ctl.py shot name                  # 临时切前台截图到 debug_shots/，截完还原前台（不设 topmost）
+uv run python tools/ctl.py wgc name                   # WGC 按窗口截图（不受遮挡/不用切前台）→ debug_shots/name.png
+uv run python tools/ctl.py wgcclick 1342 565          # 按 WGC 帧坐标换算屏幕坐标并真实点击（切前台后还原）
+uv run python tools/ctl.py shot name                  # 临时切前台整屏截图到 debug_shots/，截完还原前台（不设 topmost）
 uv run python tools/ctl.py cmd probe_quests           # 发任意桥接命令（key=value 或 JSON）
 ```
 
 PowerShell 注意：给 `cmd` 传参用 `key=value`（如 `uiType=UIBase path=G:btnOK kind=button`），
 直接传 JSON 会被 PowerShell 吞引号。
+
+WGC 截图（`wgc` / `wgcclick`）依赖 `windows-capture`（本机已装：`uv pip install windows-capture`）。
+它按窗口抓帧，不受前台窗口遮挡影响；`wgcclick` 用于 Button.onClick 触发不了的指针点击。
 
 ### 自动进游戏：`tools/debug_game.py`
 

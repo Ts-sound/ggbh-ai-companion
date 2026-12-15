@@ -68,7 +68,11 @@ act():    ui_click(uiType,path,text) / dialogue_option(index) / move_to / chat /
 | 对话（`dialogueActive=true`）含「先回城镇休整吧」「寻一处灵气充沛的修炼之地」 | `dialogue_option[0]` 确定 → 读 `probe_quests` 看新任务 | — | 不要用 `close_all_ui` 代替选项，可能丢剧情推进 |
 | 新达镇建筑菜单（子建筑按钮 坊市/客栈/酒馆/建木） | 按文字点「客栈」`Fix/2004/.../Icon` → 点「投宿」`G:btnOK` | 在城镇格 (12,6) | 投宿花灵石 50 + 5 天；HP 回满；会触发主线对话 |
 | 移动多格后弹「本月时间不足，是否跳过本月」 | 点「是」`Window/G:imgBg/G:btn1` 跳过本月继续走 | 想继续移动时 | 点「否」`G:btn3` 取消；跳过月可能刷新世界事件/NPC |
-| 任务「提升修为」：寻找灵气充沛地形 | 读 HUD「灵气：N」（=GridData.anima）；目标格应显示蓝色灵气；站上去后看 `btnImmortal`（T，右下修炼图标，`Group:PlayerInfo/G:goPlayerInfo/G:btnImmortal`）是否 active，active 后点它修炼 | 任务进行中且站在符合条件的格子 | 灵气 11/13 的格子 `btnImmortal` 仍 false，阈值/蓝色地形判定待继续实测；不要凭感觉宣称能修炼 |
+| 任务「提升修为」：寻找灵气充沛地形 | 读 HUD「灵气：N」（=GridData.anima，蓝色灵气格实测 400、普通格 0~25）；走到蓝色灵气格 → 点 `Group:GridInfo/LanguageGroup/Grid/Item/G:btnAnima`（即右下「修」图标，`_OnAnimaClick→UnitActionGridGetExp`）→ 「获得修为 +N」奖励 UI 点 `Image/Image/G:btnOK` | 站在灵气格且 `uiBlocking=false`；btnAnima 必须 active | ❌ 不要点 `btnImmortal`(T)：那是「仙法/器灵」界面（金虹破晓/剑一…），不是修炼；灵气 11/13 的普通格不算灵气充沛 |
+| 修为到瓶颈（奖励文本 260/260 之类） | 去城镇触发/购买聚气丸（实测：到新达镇触发「神秘人李四」400 灵石卖聚气丸；选项「我买了」）→ 背包有聚气丸 propsID=1011845 → `use_item propsID=1011845` → 奖励 UI 确定 → 突破（HP 315→361、任务换新） | 背包有聚气丸；灵石足够 | 对话纯文本用 btnNext；若被「本月时间不足」弹窗挡住，先点「是」；李四选项『算了』会错过 |
+| 前往城镇买绝技（新达镇） | 到 (12,6) → 点「琅琊阁」`Fix/2010/.../Icon` → 兑换列表 `root/G:srItemRoot/G:goItemRoot/<组>/LanguageGroup/G:goItemRoot/<序号>/Root/BtnBuy`（「兑换」）→ 奖励 UI 确定 | 在城镇格；组 1/2 各有条目 | 兑换后任务变「购买琅琊阁中的功法并进行修炼」0/2（要装备武技+绝技） |
+| 学会/装备秘籍（角色面板） | 点 X(btnMartial) → 切 `Root/Meum/Grid/G:tglProp`（物品）→ `goPropListRoot/2/Toggle`（书籍）看两本秘籍（`IconMartialPropItem/G:btnIcon`） | — | 实测点图标/背景 `ui_click`（Button.onClick）无反应、快照无 MartialPropInfo；`probe_bag` 里秘籍是 `propsID=0 name="" count=1`；`use_item propsID=0` 返回 ok(isCreate=2) 但无界面——**学习/装备路径待解**（可选 `wgcclick` 真实点击试试） |
+| 需要点「非 Button」或指针事件元素（如秘籍格子） | 用 WGC 截图定位后 `ctl.py wgcclick <帧x> <帧y>`（WGC 帧→窗口→屏幕坐标，切前台后真实点击再还原） | 有 WGC 截图；坐标在 WGC 帧上量 | ui_click/ui_click_text 只走 Button.onClick，不触发 IPointerClickHandler |
 | ESC 菜单（回到游戏/保存游戏/重新载入…） | 需要保存时点「保存游戏」；返回点「回到游戏」 | — | **不保存就退出，进度会回到上一个存档点**（本轮踩过：重进后回到「前往太行山」）|
 | 截图 | 临时切前台（Alt 解锁 + SetForegroundWindow）再 `pyautogui.screenshot`，截完还原前台 | — | 不要设 topmost 把游戏窗固定在最前；台前是 DSH/别的程序时截到的是它们，不能当游戏画面 |
 | 通用层需要深层对象（SceneBattle/MapWorldMgr/GridData 按坐标） | 接受 v22 边界：够不到就换游玩/UI 路线（如 HUD 读数） | — | 不要为此改 mod（v22 已冻结）；`get` 不支持索引器/方法 |
@@ -77,4 +81,13 @@ act():    ui_click(uiType,path,text) / dialogue_option(index) / move_to / chat /
 
 1. 「前往太行山」→ 去 (16,12) → 事件「愚公移山」→ 确定×3 → 选「接近山洞」→ 确定 → 进入战斗 → VS btnBattle → 开始战斗 → 剧情必败 → 走完对话/结算 → 「回城镇休整」。
 2. 「回城镇休整」→ 去 (12,6) 新达镇 → 客栈 → 投宿 → HP 回满 → 确定 → 「提升修为」。
-3. 「提升修为」→ 找灵气充沛格（进行中，见 `play-log.md`）。
+3. 「提升修为」→ 到蓝色灵气格 (11,7)（HUD 灵气 400）→ 点 GridInfo 灵气按钮 `btnAnima`（「修」图标）→ 获得修为 +472（260/260）→ 确定。
+4. 到新达镇触发「神秘人李四」→ 选「我买了（400 灵石）」→ 得聚气丸 → `use_item propsID=1011845` → 突破（炼气中期，HP 315→361）→ 任务「前往城镇」。
+5. 「前往城镇」→ 新达镇「琅琊阁」→ 兑换两本秘籍 → 任务「购买琅琊阁中的功法并进行修炼」0/2 → 学习并装备武技/绝技（待解，见 `play-log.md`）。
+
+### 重要教训
+
+- **不要用 `get` 读 `DynInt` 包装对象**（如 `playerUnit.data.dynUnitData.gradeID`）：实测会 `main_thread_timeout` 并导致游戏进程崩溃。修为用奖励文本/界面读。
+- `ui_click_text` 能触发 `active=false` 的按钮（只按文字、不查 active），可用于探测隐藏按钮；`btnImmortal`（T）=仙法/器灵，不是修炼。
+- 游戏窗口被别的前台遮挡时用 WGC（`ctl.py wgc`）截图，不再用置顶/整屏截图。
+- 存档：ESC 菜单「保存游戏」= `G:goButton/Grid/Button/G:btnSave`；不保存退出会回档（本轮 23:15 踩过）。

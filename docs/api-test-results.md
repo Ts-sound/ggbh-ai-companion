@@ -113,4 +113,25 @@ v22 新增（CompanionBridge.cs；SHA256 ADE2798F…）：
 - ESC 菜单：回到游戏 / **保存游戏** / 重新载入当前存档 / 游戏设置 / 返回主界面 / 退出游戏。**未保存的进度在重启后回到上一个存档点**（本轮 23:15 重进后回到「前往太行山」）。
 - 世界地图（M 按钮 `Group:PlayerInfo/G:goPlayerInfo/G:btnMinMap`）：永宁州/雷泽/白源区，未探索区域是黑雾；地图 UI 有地点分类筛选。
 
+## 第 13 轮（2026-12-15 23:45– 2026-12-16 00:20）：修炼/突破/兑换的读取路径 + 工具
+
+**读完「提升修为」全链**（每一步都先读屏）：
+
+1. 蓝色灵气格 = HUD `经:11 纬:7 灵气:400`（`GridData.anima`；普通格 0~25）。站上去后 HUD 底部出现「修」圆形图标（旁边 `灵气：400 风水：8 药材：8 金石：8`）。
+2. **修炼入口 = `Group:GridInfo/LanguageGroup/Grid/Item/G:btnAnima`**（decompiled：`UIMapMainGridInfo._OnAnimaClick → UnitActionGridGetExp`）。`ui_click` 后弹出「获得修为 +472」（「260/260」），点 `Image/Image/G:btnOK` 关闭；任务要等突破后才完成。
+3. 突破：到新达镇触发剧情「神秘人李四」（纯文本，`talk` 点 btnNext；被「本月时间不足」弹窗挡住时先点「是」`Window/G:imgBg/G:btn1`），选项「我买了（需要 灵石X400）」`dialogue_option[0]` → 得聚气丸 `propsID=1011845`（灵石 975→575）。`use_item propsID=1011845` → 奖励 UI 确定 → **HP 315→361，任务 →「前往城镇」**。
+4. 「前往城镇」（买一本绝技）→ (12,6) 新达镇建筑按钮：坊市 Fix/2001、客栈 Fix/2004、酒馆 Fix/2009、琅琊阁 Fix/2010、建木 Fix/2011。点「琅琊阁」→ 兑换列表 `root/G:srItemRoot/G:goItemRoot/<组>/LanguageGroup/G:goItemRoot/<序号>/Root/BtnBuy`（文字「兑换」）→ 点后「获得道具」UI 确定；换两本后任务 →「购买琅琊阁中的功法并进行修炼」0/2（装备武技/装备绝技 未达成）。
+5. 秘籍：`probe_bag` 的 `allProps` 出现两条 `propsID=0 name="" count=1`（测试存档占位数据）。角色面板（X btnMartial）→ 物品（`Root/Meum/Grid/G:tglProp`）→ 书籍（`goPropListRoot/2/Toggle`）可见两本 `IconMartialPropItem`。**`ui_click` 点图标/BG 无反应，快照无 MartialPropInfo/btnStudy**；`use_item propsID=0` 返回 ok（isCreate=2）但无界面 → 学习/装备路径待续。
+
+**接口/工具经验**：
+
+| 项 | 结论 |
+|---|---|
+| `get` 读 DynInt | ❌ `get gprop=world path=playerUnit.data.dynUnitData.gradeID` → `main_thread_timeout`，随后游戏进程崩溃（Player.log `Crash!!!`）。不要再对 `DynInt` 等包装对象用 `get` 的 DescribeValue；修为读界面文本即可 |
+| `ui_click_text` | 只查文字不查 active；实测 `ui_click_text text=T` 触发了 `btnImmortal`（仙法/器灵 UI：金虹破晓/剑一…），说明它可探测隐藏按钮，但**不是修炼按钮** |
+| WGC 截图 | 新增 `companion/tools/ggbh/capture.py`（依赖 `windows-capture`，`uv pip install windows-capture`）：`ctl.py wgc <name>` 抓游戏窗口一帧（不受遮挡/不需切前台）→ `debug_shots/<name>.png`；`ctl.py wgcclick fx fy` 把 WGC 帧坐标换算成屏幕坐标，切前台真实点击再还原（用于非 Button 的指针点击） |
+| 打开角色面板/标签 | `btnMartial`(X) 打开角色面板；`Root/Meum/Grid/G:tglProp`(物品)、`tglSkill`(技能)、`goPropListRoot/2/Toggle`(书籍) 都是 Toggle，可用 `ui_click kind=toggle` |
+| 秘籍/功法数据 | 不在 `probe_bag`（allProps/showProps 只列道具）；秘籍在 `allProps` 里表现为 `propsID=0` 的占位条目（测试存档） |
+
+
 

@@ -92,8 +92,17 @@ def main(argv=None) -> int:
     p.add_argument("--threshold", type=int, default=20)
     p.add_argument("--max", type=int, default=0)
 
-    p = sub.add_parser("shot", help="置顶截图")
+    p = sub.add_parser("shot", help="临时切前台截图（整屏）")
     p.add_argument("name", nargs="?", default="ctl_shot")
+
+    p = sub.add_parser("wgc", help="WGC 按窗口截图（不受遮挡，无需切前台）")
+    p.add_argument("name", nargs="?", default="wgc_shot")
+
+    p = sub.add_parser("wgcclick", help="按 WGC 帧坐标真实点击游戏窗口（先 WGC 抓帧换算屏幕坐标）")
+    p.add_argument("fx", type=int)
+    p.add_argument("fy", type=int)
+    p.add_argument("fw", nargs="?", type=int, default=0)
+    p.add_argument("fh", nargs="?", type=int, default=0)
 
     a = ap.parse_args(argv)
     if a.mode == "cmd":
@@ -118,6 +127,12 @@ def main(argv=None) -> int:
         actions.scan(a.cx, a.cy, a.radius, a.threshold, a.max)
     elif a.mode == "shot":
         actions.shot(a.name)
+    elif a.mode == "wgc":
+        from ggbh.capture import wgc_shot
+        wgc_shot(a.name)
+    elif a.mode == "wgcclick":
+        from ggbh.capture import wgc_click
+        wgc_click(a.fx, a.fy, a.fw, a.fh)
     return 0
 
 

@@ -54,11 +54,41 @@
 | 23:41 | 同上 | `ctl.py click 保存游戏 G:btnSave` | 点击成功；2 秒后 `uiBlocking` 变 false、菜单自动关闭 → 保存完成（PASS：保存不再依赖键盘 ESC 手动开菜单，菜单开着时直接 `ui_click` 即可） |
 | 23:43 | 发现游戏窗口被设成了 topmost（WS_EX_TOPMOST 一直置前） | `SetWindowPos(HWND_NOTOPMOST)` 清除 + 修改 `tools/ggbh/actions.py` 的 `shot()`（不再 `HWND_TOPMOST`，改为临时切前台、截完还原原前台） | exstyle 0x108 → 0x100，topmost=false；README/guide/api-test 同步改掉"置顶"说法 |
 
-## 当前状态（截至 2026-12-15 23:45）
+## 2026-12-15 第四段（23:45– 提升修为完成 → 前往城镇 → 琅琊阁）
 
-- 游戏进程在跑（v22 桥接 127.0.0.1:18765）；存档「那鹤轩」，玩家在 (11,5)，hp 315/315。
-- 主线任务：「提升修为」0/1（寻找灵气充沛之地修炼）。
-- **已点「保存游戏」**（菜单关闭、block=false）；若存档生效，退出重进应停在 (11,5)「提升修为」。
-- 待解开：修炼条件的精确阈值/蓝色灵气地形；找到后点修炼（T）走完突破流程。
+| 时间 | 当前状态（读屏） | 动作 | 观察 / 结论 |
+|---|---|---|---|
+| 23:46 | 点 `get gprop=world path=...dynUnitData.gradeID` | 读修为 | **⚠️ main_thread_timeout，随后游戏进程崩溃**（Player.log: Crash!!!）。教训：不要用 `get` 去描述 `DynInt` 这类包装对象（枚举属性/读属性可能卡死主线程）；修为改用界面/奖励文本读 |
+| 23:50 | 进程已退出 | `tools/debug_game.py flow --watch 6` 冷启动重进 | 读档成功：任务仍是「提升修为」0/1（23:41 的保存生效），但玩家位置是 (18,9)（不是保存时的 (11,5)）；flow 默认把玩家移到 (21,9) |
+| 23:52 | 走到 (11,7)：HUD `经:11 纬:7 灵气:400`（=蓝色灵气格） | `ctl.py go 11 7` | 玩家站上蓝色灵气格（WGC 画面可见蓝色雾） |
+| 23:53 | 找修炼入口 | `ctl.py cmd ui_click_text text=T`（误按 btnImmortal） | 打开了「仙法/器灵」界面（金虹破晓、剑一(0/10)…）→ **btnImmortal(T) 不是修炼按钮** |
+| 23:55 | 读配置 `worldGridInfoTip`（灵气档位 0/30/100/200/300）、`worldTerrainType` | `get gprop=conf` | 辅助信息；未直接给出修炼条件 |
+| 23:57 | 用 WGC 看游戏窗口：右下角出现「修」圆形图标，旁边 `灵气：400 风水：8 药材：8 金石：8` | `ctl.py wgc`（windows-capture） | 对照 decompiled `UIMapMainGridInfo`：`_OnAnimaClick → UnitActionGridGetExp` → **「修」= GridInfo 灵气项按钮 `btnAnima`**，点击=吸收灵气得修为 |
+| 23:58 | 站在 (11,7)，block=false | `ui_click path=Group:GridInfo/LanguageGroup/Grid/Item/G:btnAnima` | 弹出「获得修为 +472」奖励 UI（「260/260」）→ `adv` 点 `Image/Image/G:btnOK`×2 关闭 → 任务仍 0/1（等突破） |
+| 23:59 | 走到 (12,6) 新达镇 | 触发剧情对话「神秘人李四」：「修炼遇到瓶颈了吧？…一枚仙丹，定能助你一举突破至炼气中期！」 | visibleTexts=[] 纯文本；`talk` 点 btnNext 无进展——因为被「本月时间不足」弹窗挡住（点 是 跳过本月后重试成功）。之后出现选项「我买了（需要 灵石X400）」「算了」→ 选 0 |
+| 00:00 | 李四台词「聚气丸是你的了！」visibleTexts=['确定'] | `talk` → 确定 | 得聚气丸 propsID=1011845 ×1；灵石 975→575 |
+| 00:01 | 背包有聚气丸 | `use_item propsID=1011845` → 奖励 UI（`Image/Image/G:btnOK`）→ `adv` | 点确定后 **HP 315→361**（突破到炼气中期）、任务变为「前往城镇」：买一本绝技 |
+| 00:02 | (12,6) 新达镇菜单：坊市 Fix/2001、客栈 Fix/2004、酒馆 Fix/2009、琅琊阁 Fix/2010、建木 Fix/2011 | 点「琅琊阁」 | 打开兑换列表（声望/兑换）；引导 UI：「点击 兑换一本武技和一本绝技」 |
+| 00:03 | 琅琊阁 `.../goItemRoot/1/.../BtnBuy` | 点第一组第 1 个「兑换」 | 奖励 UI「获得道具」→ 确认后任务变为「购买琅琊阁中的功法并进行修炼」0/2（装备武技未达成/装备绝技未达成），当前任务是学习并装备 |
+| 00:04 | 同界面 | 点第二组 `goItemRoot/2/.../1/Root/BtnBuy`「兑换」 | 又得一件；任务仍 0/2；灵石 575→450 |
+| 00:05 | 关掉琅琊阁，点 X(btnMartial) 打开角色面板-技能 | `ctl.py click X` → 切 `tglProp`（物品） | 物品→书籍 分类（`goPropListRoot/2/Toggle`）可见两本秘籍（IconMartialPropItem） |
+| 00:06 | 点秘籍图标 btnIcon / 背景 BG | `ui_click` | 无变化；ui_snapshot 中没有 MartialPropInfo/btnStudy（点击通过 Button.onClick，可能未触发指针事件）；`probe_bag` 只见 allProps 两条 `propsID=0 name="" count=1`（两本秘籍占位数据） |
+| 00:07 | 关闭所有 UI | `use_item propsID=0` | 返回 ok，isCreate=2、createAction=0；但 2-3 秒后无界面/无变化，任务仍 0/2 → 待继续（秘籍学习方式） |
+
+## 当前状态（截至 2026-12-16 00:20）
+
+- 游戏在跑（v22 桥接），玩家 (12,6) 新达镇，HP 361/361，灵石 450。
+- 任务：「购买琅琊阁中的功法并进行修炼」0/2 —— 已兑换两本秘籍（背包里 propsID=0），下一步是学会武技/绝技并装备到技能栏。
+- 未保存（最后一次保存是 23:41 的「提升修为」存档点）。
+
+## 关键经验（本轮新增）
+
+1. **修炼 = 点 GridInfo 灵气按钮（视觉是「修」图标）**，不是 btnImmortal(T)（那是仙法/器灵）。
+2. 灵气格判定可读 HUD「灵气：N」= `GridData.anima`；蓝色灵气格实测 400（普通格 0~25）。
+3. 突破：到城镇会触发神秘人李四卖聚气丸（400 灵石）剧情；`use_item propsID=1011845` 后可突破。
+4. 兑换功法：新达镇→琅琊阁→`goItemRoot/<组>/LanguageGroup/G:goItemRoot/<序号>/Root/BtnBuy`。
+5. 秘籍在背包里是 `propsID=0` 的条目（测试存档占位数据）；`use_item propsID=0` 返回成功但无界面，学习/装备路径待解。
+6. 别用 `get` 读 DynInt（`dynUnitData.gradeID` 导致卡死/崩溃）。
+7. 截图用 WGC（`ctl.py wgc`）不受遮挡；`wgcclick fx fy` 可按帧坐标真实点击（用于非 Button 的指针点击）。
 
 ## 待续
