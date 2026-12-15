@@ -133,5 +133,27 @@ v22 新增（CompanionBridge.cs；SHA256 ADE2798F…）：
 | 打开角色面板/标签 | `btnMartial`(X) 打开角色面板；`Root/Meum/Grid/G:tglProp`(物品)、`tglSkill`(技能)、`goPropListRoot/2/Toggle`(书籍) 都是 Toggle，可用 `ui_click kind=toggle` |
 | 秘籍/功法数据 | 不在 `probe_bag`（allProps/showProps 只列道具）；秘籍在 `allProps` 里表现为 `propsID=0` 的占位条目（测试存档） |
 
+## 第 14 轮（2026-12-16 00:21–00:45）：v23–v25 接口 + 学习/装备验证
+
+新增命令（v23–v25，一次补齐后冻结）：
+
+| 命令 | 说明 | 实测 |
+|---|---|---|
+| `use_item{propsID\|soleID}` | v23：`propsType==Martial`(2) 的秘籍改 `new UnitActionPropMartialStudy(pd)`；其它仍 `UnitActionPropUse` | 返回 `{martial,isCreate,createAction}`；对秘籍创建动作后**无观察效果**（书没消耗、技能没变），改用 study_book |
+| `study_book{propsID\|soleID}` | v24：`player.data.unitData.StudyActionMartialProp(pd)`（UnitInfoData 方法，返回 `DataUnit.ActionMartialData`） | `studied:true`；书被消耗；技能面板绝技页出现 2 个绝技（震穹绝影剑/冲鸿地火术）✓ |
+| `add_item{propsID,count}` | v24：CheatOps.GiveItem → `data.RewardPropItem(id,count,false)` | `add_item propsID=5021413 count=5` → 背包「下品魂石 x5」✓ |
+| `find_item{name}` | v24：扫 `g.conf.itemProps._allConfList` 按本地化名/键匹配（≤30 条）→ id/name/desc/type | `魂石` → 下品 5021413 / 中品 5021414 / 上品 5021415 / 噬魂石 5291101 ✓ |
+| `ui_snapshot` 文字回退 | v25：按钮自身无文字时向上取 1–2 层父节点文字作 `text`（技能格子可读技能名） | 技能格 text=「玄枫清风剑」等 ✓ |
+| `ui_click` `index` | v25：同 path/text 多个匹配时选第 N 个（0 起） | — |
+
+学习/装备/修炼（本轮实测）：
+
+- 技能面板标签：`tglSkill1`=武技/灵技、`tglSkill2`=绝技、`tglStep`=身法、`tglAbility`=心法、`tglUltimate`=**神通**（别把 tglUltimate 当绝技）。
+- 装备：点技能格（`Root/Group:Skill/ActionMartial/.../IconSkillItem/G:btnIcon`）→ 再点圆圈槽位：武技槽 `Root/Group:Skill/Martial/G:goMartialRoot/G:goSkillLeftRoot/Image/<图片名>/G:btnIcon`；绝技槽 `goSkillRightRoot/Image/<图片名>/G:btnIcon`。路径里 `<图片名>` 随已装备技能变，必须从快照动态取。
+- 实测：点绝技格（`ui_click`）后任务「装备绝技 已达成」，进度 1/2；清单里同时出现「遗配技能/参悟技能/修炼技能」按钮。
+- 修炼技能：`Root/Group:Skill/ActionMartial/G:btnMartialTrain`（「修炼技能」），引导文本「进入修炼技能界面 / 选择一个可修炼的技能，点击 修炼」；**需要下品魂石 5021413**（可用 add_item 加）。
+- `use_item`（v23）创建的 UnitActionPropMartialStudy 不产生可见效果（isCreate=0 createAction=0），直接调 StudyActionMartialProp 才是有效学习。
+
+
 
 

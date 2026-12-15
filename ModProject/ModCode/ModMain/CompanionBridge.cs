@@ -377,6 +377,9 @@ namespace MOD_GGBH01
                 if (type == "dialogue_option") return HandleDialogueOption(id, args);
                 if (type == "dialogue_close") return HandleDialogueClose(id);
                 if (type == "use_item") return HandleUseItem(id, args);
+                if (type == "study_book") return HandleStudyBook(id, args);
+                if (type == "add_item") return HandleAddItem(id, args);
+                if (type == "find_item") return HandleFindItem(id, args);
                 if (type == "give_item") return HandleGiveItem(id, args);
                 if (type == "add_money") return HandleAddMoney(id, args);
                 if (type == "path_check") return HandlePathCheck(id, args);
@@ -963,26 +966,126 @@ namespace MOD_GGBH01
             {
                 WorldUnitBase player = CheatOps.Player();
                 if (player == null) return ProbeResult(false, id, "rejected", "not_in_world", null);
-                UnitActionPropUse act;
+                DataProps.PropsData pd = null;
                 if (!string.IsNullOrEmpty(soleID))
                 {
-                    act = new UnitActionPropUse(soleID);
+                    pd = player.data.unitData.propData.GetProps(soleID);
+                    if (pd == null) return ProbeResult(false, id, "rejected", "item_not_found", null);
                 }
                 else if (propsID.HasValue)
                 {
                     Il2CppSystem.Collections.Generic.List<DataProps.PropsData> list = player.data.unitData.propData.GetProps(propsID.Value);
                     if (list == null || list.Count == 0) return ProbeResult(false, id, "rejected", "item_not_found", null);
-                    act = new UnitActionPropUse(list[0]);
+                    pd = list[0];
                 }
                 else return ProbeResult(false, id, "rejected", "bad_request", null);
+
+                // 秘籍(propsType==Martial) 走学习动作 UnitActionPropMartialStudy；其它道具走 UnitActionPropUse（丹药等）
+                bool isMartial = false;
+                try { isMartial = (int)pd.propsType == 2; } catch { }
+                UnitActionBase act;
+                if (isMartial)
+                {
+                    act = new UnitActionPropMartialStudy(pd);
+                }
+                else if (!string.IsNullOrEmpty(soleID))
+                {
+                    act = new UnitActionPropUse(soleID);
+                }
+                else
+                {
+                    act = new UnitActionPropUse(pd);
+                }
                 act.Init(player);
                 int pre = player.IsCreateAction(act, false);
                 int rc = player.CreateAction(act, true);
-                Debug.Log("[GGBH01] use_item propsID=" + propsID + " soleID=" + soleID + " IsCreate=" + pre + " CreateAction=" + rc);
-                string data = "{\"isCreate\":" + pre + ",\"createAction\":" + rc + "}";
+                Debug.Log("[GGBH01] use_item propsID=" + propsID + " soleID=" + soleID + " martial=" + isMartial + " IsCreate=" + pre + " CreateAction=" + rc);
+                string data = "{\"martial\":" + (isMartial ? "true" : "false") + ",\"isCreate\":" + pre + ",\"createAction\":" + rc + "}";
                 return ProbeResult(rc == 0, id, rc == 0 ? "ok" : "rejected", rc == 0 ? null : "create_action_failed", data);
             }
             catch (Exception ex) { Debug.LogError("[GGBH01] use_item error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
+        }
+
+        private static string HandleStudyBook(string id, Dictionary<string, object> args)
+        {
+            int? propsID = MiniJson.Int(args, "propsID");
+            string soleID = MiniJson.Str(args, "soleID");
+            try
+            {
+                WorldUnitBase player = CheatOps.Player();
+                if (player == null) return ProbeResult(false, id, "rejected", "not_in_world", null);
+                DataProps.PropsData pd = null;
+                if (!string.IsNullOrEmpty(soleID))
+                {
+                    pd = player.data.unitData.propData.GetProps(soleID);
+                    if (pd == null) return ProbeResult(false, id, "rejected", "item_not_found", null);
+                }
+                else if (propsID.HasValue)
+                {
+                    Il2CppSystem.Collections.Generic.List<DataProps.PropsData> list = player.data.unitData.propData.GetProps(propsID.Value);
+                    if (list == null || list.Count == 0) return ProbeResult(false, id, "rejected", "item_not_found", null);
+                    pd = list[0];
+                }
+                else return ProbeResult(false, id, "rejected", "bad_request", null);
+
+                // 秘籍道具 → 数据层直接学习（等效于 UnitActionPropMartialStudy 的动作效果）
+                DataUnit.ActionMartialData amd = player.data.unitData.StudyActionMartialProp(pd);
+                Debug.Log("[GGBH01] study_book soleID=" + soleID + " propsID=" + propsID + " -> " + (amd != null ? "ok" : "null"));
+                string data = "{\"studied\":" + (amd != null ? "true" : "false") + ",\"result\":" + DescribeValue(amd, 0) + "}";
+                return ProbeResult(amd != null, id, amd != null ? "ok" : "rejected", amd != null ? null : "study_failed", data);
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] study_book error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
+        }
+
+        private static string HandleAddItem(string id, Dictionary<string, object> args)
+        {
+            int? propsID = MiniJson.Int(args, "propsID");
+            int? count = MiniJson.Int(args, "count");
+            if (!propsID.HasValue) return ProbeResult(false, id, "rejected", "bad_request", null);
+            int c = count.HasValue ? count.Value : 1;
+            try
+            {
+                CheatOps.GiveItem(propsID.Value, c);
+                Debug.Log("[GGBH01] add_item propsID=" + propsID.Value + " count=" + c);
+                string data = "{\"propsID\":" + propsID.Value + ",\"count\":" + c + "}";
+                return ProbeResult(true, id, "ok", null, data);
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] add_item error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
+        }
+
+        private static string HandleFindItem(string id, Dictionary<string, object> args)
+        {
+            string kw = MiniJson.Str(args, "name");
+            try
+            {
+                if (string.IsNullOrEmpty(kw)) return ProbeResult(false, id, "rejected", "bad_request", null);
+                var list = g.conf.itemProps._allConfList;
+                StringBuilder sb = new StringBuilder();
+                sb.Append("{\"items\":[");
+                int n = 0;
+                try
+                {
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        ConfItemPropsItem it = list[i];
+                        if (it == null) continue;
+                        string raw = it.name ?? "";
+                        string nm = raw;
+                        try { nm = GameTool.LS(raw) ?? raw; } catch { }
+                        if (nm.IndexOf(kw, StringComparison.Ordinal) < 0 && raw.IndexOf(kw, StringComparison.Ordinal) < 0) continue;
+                        if (n > 0) sb.Append(',');
+                        string d = it.desc ?? "";
+                        if (d.Length > 200) d = d.Substring(0, 200);
+                        sb.Append("{\"id\":").Append(it.id).Append(",\"name\":").Append(MiniJson.Quote(nm)).Append(",\"desc\":").Append(MiniJson.Quote(d)).Append(",\"type\":").Append(it.type).Append('}');
+                        n++;
+                        if (n >= 30) break;
+                    }
+                }
+                catch { }
+                sb.Append("],\"count\":").Append(n).Append('}');
+                return ProbeResult(true, id, "ok", null, sb.ToString());
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] find_item error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
         }
 
         private static string HandleGiveItem(string id, Dictionary<string, object> args)
@@ -1399,7 +1502,7 @@ namespace MOD_GGBH01
         // ---- 结构化读屏:枚举活跃 UI 的可交互元素(Button/Toggle/InputField/Slider/Dropdown) ----
         // 决策方先拿 elements 清单(文字/路径/是否可点),再按清单里的元素发起 ui_click,禁止盲点。
 
-        private static string ElementText(GameObject go)
+        private static string OwnText(GameObject go)
         {
             try
             {
@@ -1416,6 +1519,29 @@ namespace MOD_GGBH01
                     string t = "";
                     try { t = ps[i].text ?? ""; } catch { }
                     if (t.Length > 0) return t;
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        private static string ElementText(GameObject go)
+        {
+            // 自身子树没文字时(如技能格子只有图标按钮)，向上取 1~2 层父节点的文字作为可读名称
+            string t = OwnText(go);
+            if (t.Length > 0) return t;
+            try
+            {
+                Transform p = go.transform.parent;
+                for (int level = 0; level < 2 && p != null; level++)
+                {
+                    string pt = OwnText(p.gameObject);
+                    if (pt.Length > 0)
+                    {
+                        if (pt.Length > 60) pt = pt.Substring(0, 60);
+                        return pt;
+                    }
+                    p = p.parent;
                 }
             }
             catch { }
@@ -1530,6 +1656,9 @@ namespace MOD_GGBH01
             {
                 if (string.IsNullOrEmpty(wantPath) && string.IsNullOrEmpty(wantText))
                     return ProbeResult(false, id, "rejected", "bad_request", null);
+                int? idxArg = MiniJson.Int(args, "index");
+                int wantIdx = idxArg.HasValue ? idxArg.Value : 0;
+                int matchNo = 0;
                 foreach (UIBase ui in AllUiBases())
                 {
                     if (ui == null) continue;
@@ -1554,6 +1683,7 @@ namespace MOD_GGBH01
                         bool pathHit = string.IsNullOrEmpty(wantPath) || path == wantPath;
                         bool textHit = string.IsNullOrEmpty(wantText) || txt == wantText || txt.Contains(wantText);
                         if (!pathHit || !textHit) continue;
+                        if (matchNo < wantIdx) { matchNo++; continue; }
                         bool can = false;
                         try { can = btn.gameObject.activeInHierarchy && btn.IsInteractable(); } catch { }
                         if (!can) return ProbeResult(false, id, "rejected", "element_not_interactable", null);

@@ -1,0 +1,57 @@
+# AGENTS.md —— 鬼谷八荒模组 GGBH01 & AI 同伴项目
+
+本仓库是《鬼谷八荒》1.2.104.259 的 MelonLoader 模组 `MOD_GGBH01`（命名空间 `MOD_GGBH01`，源码 `ModProject/ModCode/ModMain/`）
++ 外部 AI 同伴服务与桥接工具（`companion/`）+ 文档（`docs/`）。
+目标：对话式 AI 同伴 / 逐个接口实测 / 文档指导 AI“在什么情况下能做什么”。
+
+## 铁律（用户已多次强调，必须遵守）
+
+1. **mod 一次性做全，非必要不改 mod**。
+   - 新能力/新玩法优先在 `companion` 侧用已有桥接命令与脚本组合完成（`invoke/get/ui_click/ui_snapshot/probe_*/use_item/give_item/add_item/...`）。
+   - 只有当现有接口确实做不到（崩溃 bug、缺数据读口、无法替代的操作）才改 mod；改就**一次把同类能力补齐（能拿到的都拿）**，然后冻结版本，别每步都改。
+   - 当前冻结版本：**v25**（见 `ModMain.cs` 的加载日志）。
+2. **先读屏再决策（screen-aware）**：只信结构化数据（`state` / `dialogue_state` / `ui_snapshot` / `probe_quests` / `probe_bag` / `scene_snapshot` / `probe_units`…）。
+   不凭截图或记忆猜界面；**不用图片识别按钮/坐标来决策**（WGC 截图只作辅助，定位非 Button 元素时才配合 `wgcclick`）。
+3. **点击优先走接口**：`ui_click`（支持 `path` / `text` / `index`）、`ui_click_text`、`dialogue_option`。
+   点击前先看 `ui_snapshot` 里 `active && interactable` 的元素；没有可点元素就等待/停下，不许盲点。
+   鼠标坐标点击（`wgcclick`）只在元素不是 Unity Button（指针事件）时用，且先用结构化快照确认没有对应按钮。
+4. **每一步都在文档里体现**（实时写，不要事后补）：
+   - 操作/观察 → `docs/play-log.md`（时间 / 状态 / 动作 / 结论）
+   - 接口实测结论 → `docs/api-test-results.md`（按轮次追加）
+   - 状态→动作矩阵 → `docs/companion-guide.md`
+   - 计划 → `docs/plans/YYYY-MM-DD-*.md`
+5. **每完成一个任务就 commit + push**：`git add -A && git commit -m "..." && git push origin main`（提交信息写清任务与结果）。提交前跑 `cd companion && uv run pytest -q`。
+6. **简短反馈**：每一步操作前/后给用户一句话说明在做什么。
+7. **改含中文的文件用编辑工具/脚本（UTF-8），不要用 PowerShell `Get-Content/Set-Content` 替换**（会毁中文）。
+
+## 环境速查
+
+- 桥接：`http://127.0.0.1:18765`（模组 `CompanionBridge`，仅回环）。
+- companion CLI（在 `companion/` 下）：`uv run python tools/ctl.py <子命令>`
+  `obs` 读屏 / `hud` 文本 / `click 文字 [path]` / `go x y` / `adv` / `talk` / `fight` / `scan` / `watch` / `shot` / `wgc` / `wgcclick fx fy` /
+  `cmd <type> key=value ...`（PowerShell 下用 key=value，JSON 会被吞引号）。
+- 冷启动进档：`uv run python tools/debug_game.py flow --watch 8`（模板匹配，流程结束会把玩家移动 +dx）。
+- 运行输出：`companion/debug_shots/`（gitignore）。
+- 游戏存档：ESC 菜单 → 「保存游戏」`G:goButton/Grid/Button/G:btnSave`（菜单需打开；可用 `pyautogui.press('esc')` 打开，等 2 秒再读 `ui_snapshot`）；不保存退出会回档。
+- 构建/部署（只在改 mod 时）：`dotnet build modwork\GGBHCheat\ModProject\ModCode\ModMain\ModMain.csproj -c Release`
+  → 关游戏 → 复制 `bin\Release\MOD_GGBH01.dll` 到 `debug\Mod_GGBH01\ModCode\dll\`（MelonLoader 从这里加载；另同步 `F:\temp\mod_project\GGBHCheat\...`）。
+- 测试：`cd companion && uv run pytest -q`（13 passed）。
+
+## 已知坑（实测）
+
+- ❌ `get` 读 `DynInt` 包装对象（如 `playerUnit.data.dynUnitData.gradeID`）会 `main_thread_timeout` 并崩游戏；修为/属性从界面文本/奖励 UI 读。
+- ❌ 不要把游戏窗口设 `HWND_TOPMOST` 置顶（会一直压在别的窗口上）；截图用 `wgc`（windows-capture）。
+- `ui_click_text` 只按文字、不查 active（可触发隐藏按钮，但可能不是你要的 UI）；`ui_click` 只点 `active&&interactable` 的 Button。
+- 秘籍（琅琊阁兑换/书籍）在 `probe_bag` 里是 `propsID=0 name=""`，靠 `soleID` 定位；`use_item`(v23+) 对 `propsType==Martial` 自动走 `UnitActionPropMartialStudy`。
+- 修炼 = 站在蓝色灵气格（HUD 灵气 400）→ 点 GridInfo 灵气「修」按钮 `btnAnima`；`btnImmortal`(T) 是仙法/器灵，不是修炼。
+- 剧情必败战斗（太行山）别重试；「本月时间不足」弹窗点「是」`Window/G:imgBg/G:btn1`。
+- 当前主线：「购买琅琊阁中的功法并进行修炼」0/2 → 点技能格选中 + 点圆圈槽位装配（`goSkillLeftRoot` 武技槽 / `goSkillRightRoot` 绝技槽）；「修炼技能」需下品魂石 propsID=5021413（`find_item` 可搜、`add_item` 可加）。
+
+## 桥接命令（v25）
+
+`stop / move_to / chat / dialogue_state / dialogue_next / dialogue_option / dialogue_close / use_item{propsID|soleID} / study_book{propsID|soleID} / add_item{propsID,count} / find_item{name} / give_item / add_money / path_check / set_hp / god / enter_build / close_all_ui / probe_units / probe_bag / probe_builds / probe_quests / battle_diag / battle_skill / battle_exit / attack / ui_list / ui_click_text / ui_snapshot / ui_click{uiType,path,text,kind,index} / invoke{targetKind,unitID?,typeName?,prop?,method,args[]} / get{targetKind,path} / scene_snapshot{radius}`
+
+## 规划与协作
+
+- Timeline 树 `tree-9a473bf125d321d9` 跟踪「跟主线任务游玩验证」；任务状态用 `timeline_tasks` 更新。
+- 大改动前先写 `docs/plans/`；不要跳过规划直接动手。

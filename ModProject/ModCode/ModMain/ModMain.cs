@@ -32,7 +32,7 @@ namespace MOD_GGBH01
             {
                 Debug.LogError("[GGBH01] bridge init failed: " + ex);
             }
-            Debug.Log("[GGBH01] Mod v22 loaded! (generic invoke/get/scene frozen) Insert=UI, F1=data F2=exp F3=immortalPoint F4=daodian F5=money F6=godMode, bridge=" + (BridgeServer.IsRunning ? BridgeServer.Port.ToString() : "off"));
+            Debug.Log("[GGBH01] Mod v25 loaded! (study_book/add_item/find_item + ui_click index + parent text) Insert=UI, F1=data F2=exp F3=immortalPoint F4=daodian F5=money F6=godMode, bridge=" + (BridgeServer.IsRunning ? BridgeServer.Port.ToString() : "off"));
         }
 
         public void Destroy()

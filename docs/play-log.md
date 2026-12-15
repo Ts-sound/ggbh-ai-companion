@@ -91,4 +91,26 @@
 6. 别用 `get` 读 DynInt（`dynUnitData.gradeID` 导致卡死/崩溃）。
 7. 截图用 WGC（`ctl.py wgc`）不受遮挡；`wgcclick fx fy` 可按帧坐标真实点击（用于非 Button 的指针点击）。
 
+## 2026-12-16 第五段（00:21–00:46 学习/装备秘籍 + mod v23–v25 + AGENTS.md）
+
+| 时间 | 当前状态（读屏） | 动作 | 观察 / 结论 |
+|---|---|---|---|
+| 00:21 | 背包 2 本秘籍 `propsID=0`（soleID Q9Jhoj / gZLgAD）；任务 0/2 | 改 mod **v23**：`use_item` 对 `propsType==Martial` 改走 `UnitActionPropMartialStudy`；部署重启 | 读档后秘籍不在 bag，技能面板多出「玄枫清风剑」武技（此前点「学习秘籍」生效）；绝技页仍空 |
+| 00:25 | 新达镇 → 琅琊阁（group1 剩 1 项、group2 剩 3 项） | 点 `goItemRoot/2/.../2/Root/BtnBuy` 兑换 | `probe_bag` 新书 `propsID=0 soleID=S52bBf` |
+| 00:27 | 背包有 S52bBf | `use_item soleID=S52bBf`（v23） | 返回 `martial=true, isCreate=0, createAction=0`；但书仍在、技能列表没变 → 学习动作未生效（待改） |
+| 00:30 | — | 改 mod **v24**：新增 `study_book{propsID|soleID}`（`player.data.unitData.StudyActionMartialProp(pd)`）、`add_item{propsID,count}`（CheatOps.GiveItem）、`find_item{name}`（扫 `g.conf.itemProps._allConfList` 本地化名）；部署重启 | — |
+| 00:34 | `find_item name=魂石` | 读结果 | 下品魂石 **5021413**、中品 5021414、上品 5021415、噬魂石 5291101 |
+| 00:35 | 背包无魂石 | `add_item propsID=5021413 count=5` | `probe_bag` 出现「下品魂石 x5」✓（接口加物品可用） |
+| 00:36 | S52bBf 在背包 | `study_book soleID=S52bBf` | `studied=true`（返回 ActionMartialData）；书被消耗；绝技页出现 2 个绝技：震穹绝影剑、冲鸿地火术 ✓ |
+| 00:37 | 技能面板「绝技」页（`tglSkill2`，注意 `tglUltimate` 是神通） | 点绝技技能格 `ActionMartial/.../IconSkillItem/G:btnIcon` | 「装备绝技 已达成」，任务进度 **1/2** ✓（点击技能格即可装备） |
+| 00:40 | 技能面板「武技/灵技」页（`tglSkill1`） | 用户提示：**点技能格选中 + 点圆圈图标（槽位）** 才能装配；「修炼技能」需要**下品魂石** | 武技槽 = `Root/Group:Skill/Martial/G:goMartialRoot/G:goSkillLeftRoot/Image/<id>/G:btnIcon`，绝技槽 = `goSkillRightRoot/Image/<id>/G:btnIcon`（路径里的 `<id>` 随已装备技能变） |
+| 00:42 | `ui_snapshot` 里技能格按钮 text 为空、两个格子同 path，`ui_click` 只能点第一个 | 改 mod **v25**：`ui_snapshot` 空文本按钮向上取 1–2 层父节点文字（技能名可读）；`ui_click` 新增 `index`（第 N 个匹配）；保存→部署→（重启被中断） | — |
+| 00:46 | — | 新建 `AGENTS.md`：铁律「mod 一次性做全/非必要不改、结构化读屏、点击走接口、每步写文档、每任务 commit+push、简短反馈」 | 当前冻结版本 v25 |
+
+## 当前状态（截至 2026-12-16 00:46）
+
+- 游戏进程被关（部署 v25 后重启被打断），桥接不可达；v25 已复制到 `debug/.../dll/`，需要重新 `debug_game.py flow` 启动。
+- 存档：00:42 保存过（任务「购买琅琊阁中的功法并进行修炼」1/2；绝技已装备；下品魂石 x5 已在包）。
+- 下一步：重启进档 → 技能面板 tglSkill1（武技）→ `ui_click` 玄枫清风剑（text/index）→ 点圆圈槽位 `goSkillLeftRoot` → 进度 2/2 → 按引导点「修炼技能」用下品魂石修炼 → 完成任务。
+
 ## 待续

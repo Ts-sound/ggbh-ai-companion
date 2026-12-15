@@ -71,7 +71,9 @@ act():    ui_click(uiType,path,text) / dialogue_option(index) / move_to / chat /
 | 任务「提升修为」：寻找灵气充沛地形 | 读 HUD「灵气：N」（=GridData.anima，蓝色灵气格实测 400、普通格 0~25）；走到蓝色灵气格 → 点 `Group:GridInfo/LanguageGroup/Grid/Item/G:btnAnima`（即右下「修」图标，`_OnAnimaClick→UnitActionGridGetExp`）→ 「获得修为 +N」奖励 UI 点 `Image/Image/G:btnOK` | 站在灵气格且 `uiBlocking=false`；btnAnima 必须 active | ❌ 不要点 `btnImmortal`(T)：那是「仙法/器灵」界面（金虹破晓/剑一…），不是修炼；灵气 11/13 的普通格不算灵气充沛 |
 | 修为到瓶颈（奖励文本 260/260 之类） | 去城镇触发/购买聚气丸（实测：到新达镇触发「神秘人李四」400 灵石卖聚气丸；选项「我买了」）→ 背包有聚气丸 propsID=1011845 → `use_item propsID=1011845` → 奖励 UI 确定 → 突破（HP 315→361、任务换新） | 背包有聚气丸；灵石足够 | 对话纯文本用 btnNext；若被「本月时间不足」弹窗挡住，先点「是」；李四选项『算了』会错过 |
 | 前往城镇买绝技（新达镇） | 到 (12,6) → 点「琅琊阁」`Fix/2010/.../Icon` → 兑换列表 `root/G:srItemRoot/G:goItemRoot/<组>/LanguageGroup/G:goItemRoot/<序号>/Root/BtnBuy`（「兑换」）→ 奖励 UI 确定 | 在城镇格；组 1/2 各有条目 | 兑换后任务变「购买琅琊阁中的功法并进行修炼」0/2（要装备武技+绝技） |
-| 学会/装备秘籍（角色面板） | 点 X(btnMartial) → 切 `Root/Meum/Grid/G:tglProp`（物品）→ `goPropListRoot/2/Toggle`（书籍）看两本秘籍（`IconMartialPropItem/G:btnIcon`） | — | 实测点图标/背景 `ui_click`（Button.onClick）无反应、快照无 MartialPropInfo；`probe_bag` 里秘籍是 `propsID=0 name="" count=1`；`use_item propsID=0` 返回 ok(isCreate=2) 但无界面——**学习/装备路径待解**（可选 `wgcclick` 真实点击试试） |
+| 学会秘籍（武功书） | 背包里秘籍 `propsID=0`，用 `probe_bag` 拿 `soleID` → `study_book soleID=<...>`（v24；`player.data.unitData.StudyActionMartialProp`） | `propsType==Martial` 的书 | `use_item`(v23) 对秘籍创建学习动作无观察效果；直接 `study_book` 才有效：书被消耗、技能面板对应分类出现该技能。也可 UI：物品→书籍→点书→「学习秘籍」 |
+| 装备技能（武技/绝技…） | 打开角色面板 `btnMartial`(X) → 切标签 `tglSkill1`（武技/灵技）、`tglSkill2`（绝技）、`tglStep`（身法）、`tglAbility`（心法）、`tglUltimate`（神通！）→ `ui_click` 点技能格（`ActionMartial/.../IconSkillItem/G:btnIcon`，v25 起 text=技能名，可加 `index`）→ 再点**圆圈槽位** `Root/Group:Skill/Martial/G:goMartialRoot/G:goSkillLeftRoot/Image/<名>/G:btnIcon`（武技）或 `goSkillRightRoot/...`（绝技） | 点技能格选中后再点圆圈槽位 | 只点技能格不会装配；槽位路径里的图片名随已装备技能变，必须从 `ui_snapshot` 动态读；点完读 `probe_quests` 看「装备XX 已达成」 |
+| 修炼技能（技能→修炼技能） | 技能面板点 `Root/Group:Skill/ActionMartial/G:btnMartialTrain`（「修炼技能」）→ 修炼界面 → 选可修炼技能 → 点「修炼」；需材料 **下品魂石**（`find_item name=魂石` → 5021413；`add_item propsID=5021413 count=N` 加，v24） | 有材料 | 引导文本：「进入修炼技能界面 / 选择一个可修炼的技能，点击 修炼」 |
 | 需要点「非 Button」或指针事件元素（如秘籍格子） | 用 WGC 截图定位后 `ctl.py wgcclick <帧x> <帧y>`（WGC 帧→窗口→屏幕坐标，切前台后真实点击再还原） | 有 WGC 截图；坐标在 WGC 帧上量 | ui_click/ui_click_text 只走 Button.onClick，不触发 IPointerClickHandler |
 | ESC 菜单（回到游戏/保存游戏/重新载入…） | 需要保存时点「保存游戏」；返回点「回到游戏」 | — | **不保存就退出，进度会回到上一个存档点**（本轮踩过：重进后回到「前往太行山」）|
 | 截图 | 临时切前台（Alt 解锁 + SetForegroundWindow）再 `pyautogui.screenshot`，截完还原前台 | — | 不要设 topmost 把游戏窗固定在最前；台前是 DSH/别的程序时截到的是它们，不能当游戏画面 |
@@ -83,7 +85,7 @@ act():    ui_click(uiType,path,text) / dialogue_option(index) / move_to / chat /
 2. 「回城镇休整」→ 去 (12,6) 新达镇 → 客栈 → 投宿 → HP 回满 → 确定 → 「提升修为」。
 3. 「提升修为」→ 到蓝色灵气格 (11,7)（HUD 灵气 400）→ 点 GridInfo 灵气按钮 `btnAnima`（「修」图标）→ 获得修为 +472（260/260）→ 确定。
 4. 到新达镇触发「神秘人李四」→ 选「我买了（400 灵石）」→ 得聚气丸 → `use_item propsID=1011845` → 突破（炼气中期，HP 315→361）→ 任务「前往城镇」。
-5. 「前往城镇」→ 新达镇「琅琊阁」→ 兑换两本秘籍 → 任务「购买琅琊阁中的功法并进行修炼」0/2 → 学习并装备武技/绝技（待解，见 `play-log.md`）。
+5. 「前往城镇」→ 新达镇「琅琊阁」→ 兑换秘籍（`goItemRoot/<组>/.../BtnBuy`）→ 任务「购买琅琊阁中的功法并进行修炼」0/2 → `study_book soleID=...` 学习（书被消耗、技能出现）→ 技能面板 `tglSkill2` 点技能格 + 点圆圈槽位 → 「装备绝技 已达成」1/2 → （进行中）`tglSkill1` 装备武技 → 「修炼技能」用下品魂石修炼。
 
 ### 重要教训
 
