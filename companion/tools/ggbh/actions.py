@@ -193,7 +193,7 @@ def scan(cx: int, cy: int, rmax: int = 6, thresh: int = 20, max_tiles: int = 0):
 
 # ---------------------------------------------------------------- 截图
 def shot(name: str = "ctl_shot"):
-    """把游戏窗口置顶（Alt 键解锁前台）后截整屏到 debug_shots/<name>.png。"""
+    """临时把游戏切到前台截整屏到 debug_shots/<name>.png，截完还原前台（不设 topmost）。"""
     import ctypes
     from pathlib import Path
 
@@ -202,10 +202,6 @@ def shot(name: str = "ctl_shot"):
     user32 = ctypes.windll.user32
     kernel32 = ctypes.windll.kernel32
     found = []
-
-    user32.keybd_event(0x12, 0, 0, 0)
-    user32.keybd_event(0x12, 0, 2, 0)
-    time.sleep(0.05)
 
     def cb(hwnd, _):
         if not user32.IsWindowVisible(hwnd):
@@ -224,16 +220,25 @@ def shot(name: str = "ctl_shot"):
         return True
 
     user32.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(cb), 0)
+    prev_fg = user32.GetForegroundWindow()
     if found:
         hwnd = found[0]
         user32.ShowWindow(hwnd, 9)
-        user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002)
+        # 只临时切前台，不设 topmost；截完把前台还给原来的窗口
+        user32.keybd_event(0x12, 0, 0, 0)
+        user32.keybd_event(0x12, 0, 2, 0)
+        time.sleep(0.05)
         user32.SetForegroundWindow(hwnd)
         user32.BringWindowToTop(hwnd)
         time.sleep(0.6)
     p = Path(COMPANION_ROOT) / "debug_shots" / f"{name}.png"
     pyautogui.screenshot(str(p))
     print("shot", p)
+    if found and prev_fg:
+        try:
+            user32.SetForegroundWindow(prev_fg)
+        except Exception:
+            pass
     return p
 
 

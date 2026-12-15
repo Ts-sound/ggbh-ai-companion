@@ -60,7 +60,7 @@ uv run python tools/ctl.py talk 15                    # 推进剧情对话（选
 uv run python tools/ctl.py fight 40                   # 战斗技能左右槽轮换直到结束
 uv run python tools/ctl.py scan 18 9 --radius 6 --threshold 20   # 按环扫 HUD 灵气值
 uv run python tools/ctl.py watch 2 5                  # 每 2 秒读屏 5 次
-uv run python tools/ctl.py shot name                  # 置顶游戏窗后截图到 debug_shots/
+uv run python tools/ctl.py shot name                  # 临时切前台截图到 debug_shots/，截完还原前台（不设 topmost）
 uv run python tools/ctl.py cmd probe_quests           # 发任意桥接命令（key=value 或 JSON）
 ```
 
@@ -99,5 +99,5 @@ uv run python server.py
 - 会话只保存在内存，重启服务会清空；建议卡也会丢失。
 - 修改器面板打开或任意全屏 UI/对话打开时 `uiBlocking=true`，模组拒绝移动。
 - LLM 延迟决定回复速度；主动建议不是实时控制。
-- 游戏窗口截图需先置顶（`tools/ctl.py shot` 已做 Alt 键解锁 + 置顶）；决策以结构化快照为准。
+- 游戏窗口截图走 `tools/ctl.py shot`：临时切前台（Alt 解锁），截完还原原前台窗口，**不设 topmost**；决策以结构化快照为准。
 - 同伴服务仅监听本机回环地址；不要把端口暴露到局域网/公网。

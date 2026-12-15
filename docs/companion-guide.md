@@ -70,7 +70,7 @@ act():    ui_click(uiType,path,text) / dialogue_option(index) / move_to / chat /
 | 移动多格后弹「本月时间不足，是否跳过本月」 | 点「是」`Window/G:imgBg/G:btn1` 跳过本月继续走 | 想继续移动时 | 点「否」`G:btn3` 取消；跳过月可能刷新世界事件/NPC |
 | 任务「提升修为」：寻找灵气充沛地形 | 读 HUD「灵气：N」（=GridData.anima）；目标格应显示蓝色灵气；站上去后看 `btnImmortal`（T，右下修炼图标，`Group:PlayerInfo/G:goPlayerInfo/G:btnImmortal`）是否 active，active 后点它修炼 | 任务进行中且站在符合条件的格子 | 灵气 11/13 的格子 `btnImmortal` 仍 false，阈值/蓝色地形判定待继续实测；不要凭感觉宣称能修炼 |
 | ESC 菜单（回到游戏/保存游戏/重新载入…） | 需要保存时点「保存游戏」；返回点「回到游戏」 | — | **不保存就退出，进度会回到上一个存档点**（本轮踩过：重进后回到「前往太行山」）|
-| 截图 | 先置顶游戏窗口（Alt 解锁 + SetWindowPos + SetForegroundWindow）再截 | — | 台前是 DSH/别的程序时截到的是它们，不能当游戏画面 |
+| 截图 | 临时切前台（Alt 解锁 + SetForegroundWindow）再 `pyautogui.screenshot`，截完还原前台 | — | 不要设 topmost 把游戏窗固定在最前；台前是 DSH/别的程序时截到的是它们，不能当游戏画面 |
 | 通用层需要深层对象（SceneBattle/MapWorldMgr/GridData 按坐标） | 接受 v22 边界：够不到就换游玩/UI 路线（如 HUD 读数） | — | 不要为此改 mod（v22 已冻结）；`get` 不支持索引器/方法 |
 
 ### 本轮已验证主线步骤（可作同伴记忆）

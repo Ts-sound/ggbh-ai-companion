@@ -109,7 +109,7 @@ v22 新增（CompanionBridge.cs；SHA256 ADE2798F…）：
 - `btnImmortal`（快捷键 T，右下角修炼图标）在灵气 11/13 的格子上仍 `active=false`；条件未明，阈值待查。
 - 配置 `worldGridInfoTip`（type=1 灵气）档位：value 0 白 / 30 白 / 100 绿 / 200 品红 / 300 橙。蓝色灵气可能来自地形渲染，不是该档位。
 - 移动消耗天数：连走多格后弹「本月时间不足，是否跳过本月」（是=`Window/G:imgBg/G:btn1`，否=`G:btn3`）→ 点「是」跳过本月可继续；跳过月可能刷新 NPC/事件。
-- 视图截图：先置顶游戏窗口（`Alt` 键解锁前台 + `SetWindowPos` 置顶 + `SetForegroundWindow`）再 `pyautogui.screenshot`；否则截到 DSH 窗口。
+- 视图截图：临时把游戏切前台（`Alt` 键解锁前台 + `SetForegroundWindow`）再 `pyautogui.screenshot`，截完还原原前台窗口；**不要用 `SetWindowPos(HWND_TOPMOST)` 置顶**（会让游戏窗一直压在其它窗口上、前台被固定，已去掉）。
 - ESC 菜单：回到游戏 / **保存游戏** / 重新载入当前存档 / 游戏设置 / 返回主界面 / 退出游戏。**未保存的进度在重启后回到上一个存档点**（本轮 23:15 重进后回到「前往太行山」）。
 - 世界地图（M 按钮 `Group:PlayerInfo/G:goPlayerInfo/G:btnMinMap`）：永宁州/雷泽/白源区，未探索区域是黑雾；地图 UI 有地点分类筛选。
 

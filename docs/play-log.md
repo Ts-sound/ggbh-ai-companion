@@ -41,16 +41,24 @@
 | 23:26 | 对话选项 ['确定'] | `dialogue_option[0]` → `close_all_ui` | 任务「提升修为」(type=111，无目的地) |
 | 23:27 | (18,9)，HUD 灵气=11 | 读 `btnImmortal` | active=false（未满足修炼条件）|
 | 23:28 | (18,10)，HUD 灵气=13 | 读 `btnImmortal` | active=false（仍未满足，阈值待查）|
-| 23:29 | 地图菜单 | 截图（Alt 解锁前台 + 置顶后） | 看到了教学提示与「最新任务 主 提升修为(0/1)」；ESC 菜单含「保存游戏」|
+| 23:29 | 地图菜单 | 截图（Alt 解锁前台；当时误加了 topmost 置顶，后来已去掉并改回临时切前台+还原） | 看到了教学提示与「最新任务 主 提升修为(0/1)」；ESC 菜单含「保存游戏」|
 | 23:30 | 读 `g.conf.worldGridInfoTip._allConfList`（前 25 项） | `get` | 灵气(type=1)档位：level1 value=0 白、level2 30 白、level3 100 绿、level4 200 品红、level5 300 橙 |
 | 23:31 | (18,9) 周围 radius 4 扫描 | `scan 18 9 4 20` | 灵气 11~13（(17,9)=11、(18,8)=11、(18,10)=13）；移动耗天数，弹「本月时间不足，是否跳过本月」→ 点「是」(`Window/G:imgBg/G:btn1`) 跳过本月后可继续 |
 | 23:35 | 整理 companion | 建立 `tools/ggbh` 包、移动 probes/、play/、删除临时脚本 | `uv run pytest -q` 13 passed；`tools/ctl.py obs` 可用（当前 (18,10)，block=false）|
 
-## 当前状态（截至 2026-12-15 23:40）
+## 2026-12-15 第三段（23:40– 保存进度 / 界面整理）
 
-- 游戏进程在跑（v22 桥接 127.0.0.1:18765）；存档「那鹤轩」，玩家在 (18,10)，hp 315/315。
+| 时间 | 当前状态（读屏） | 动作 | 观察 / 结论 |
+|---|---|---|---|
+| 23:40 | 整理提交后复查：ESC 菜单开着，玩家 (11,5)，block=true；任务「提升修为」0/1 | `ctl.py obs` | ESC 菜单按钮清单：回到游戏 `G:goButton/Grid/Button/G:btnClose`、保存游戏 `G:btnSave`、重新载入当前存档 `G:btnReloadCache`、游戏设置 `G:btnSetting`、返回主界面 `G:btnReturnMain`、退出游戏 `G:btnExit` |
+| 23:41 | 同上 | `ctl.py click 保存游戏 G:btnSave` | 点击成功；2 秒后 `uiBlocking` 变 false、菜单自动关闭 → 保存完成（PASS：保存不再依赖键盘 ESC 手动开菜单，菜单开着时直接 `ui_click` 即可） |
+| 23:43 | 发现游戏窗口被设成了 topmost（WS_EX_TOPMOST 一直置前） | `SetWindowPos(HWND_NOTOPMOST)` 清除 + 修改 `tools/ggbh/actions.py` 的 `shot()`（不再 `HWND_TOPMOST`，改为临时切前台、截完还原原前台） | exstyle 0x108 → 0x100，topmost=false；README/guide/api-test 同步改掉"置顶"说法 |
+
+## 当前状态（截至 2026-12-15 23:45）
+
+- 游戏进程在跑（v22 桥接 127.0.0.1:18765）；存档「那鹤轩」，玩家在 (11,5)，hp 315/315。
 - 主线任务：「提升修为」0/1（寻找灵气充沛之地修炼）。
-- 进度尚未在游戏内保存（一旦退出会回到「前往太行山」）→ 下次动作先保存。
+- **已点「保存游戏」**（菜单关闭、block=false）；若存档生效，退出重进应停在 (11,5)「提升修为」。
 - 待解开：修炼条件的精确阈值/蓝色灵气地形；找到后点修炼（T）走完突破流程。
 
 ## 待续
