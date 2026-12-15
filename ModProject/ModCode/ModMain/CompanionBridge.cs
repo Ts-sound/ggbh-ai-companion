@@ -1833,10 +1833,13 @@ namespace MOD_GGBH01
                     try { tn = ui.GetType().Name; } catch { }
                     string ut = "?";
                     try { ut = ui.uiType != null ? ui.uiType.GetType().Name : "?"; } catch { }
+                    string un = "";
+                    try { un = ui.uiType != null ? (ui.uiType.uiName ?? "") : ""; } catch { }
                     sb.Append("{\"type\":").Append(MiniJson.Quote(tn))
                       .Append(",\"uiType\":").Append(MiniJson.Quote(ut))
+                      .Append(",\"uiName\":").Append(MiniJson.Quote(un))
                       .Append(",\"active\":").Append(active ? "true" : "false")
-                      .Append(",\"texts\":[").Append(CollectTexts(go, 8)).Append("]}");
+                      .Append(",\"texts\":[").Append(CollectTexts(go, 200)).Append("]}");
                     count++;
                     if (count >= 40) break;
                 }
@@ -2022,7 +2025,7 @@ namespace MOD_GGBH01
                     string tn = "?";
                     try { tn = ui.GetType().Name; } catch { }
                     sb.Append("{\"type\":").Append(MiniJson.Quote(tn))
-                      .Append(",\"texts\":[").Append(CollectTexts(go, 12)).Append("]")
+                      .Append(",\"texts\":[").Append(CollectTexts(go, 200)).Append("]")
                       .Append(",\"elements\":[");
                     bool firstEl = true;
                     Transform root = null;

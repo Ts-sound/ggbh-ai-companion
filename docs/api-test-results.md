@@ -209,3 +209,15 @@ v22 新增（CompanionBridge.cs；SHA256 ADE2798F…）：
 | 修为值 | 界面「修为：2346/2346」= 当前境圆满；`attrs exp` base 可 > 2346（AddExp 不截断，界面钳制显示） | 突破判定看界面状态，不只看 baseValue |
 | 游戏崩溃 | `NullReferenceException at UIFateFeatureGradeInfo.UpdateGradeInfo`（TimerCoroutine，游戏自身 UI 协程）→ 重启回自动存档点 | 不是 mod 直接引起，但重做会丢进度 |
 
+## 第 18 轮（2026-12-16 02:50–03:10）：v31 全量界面文本 + 天道筑基/结晶突破
+
+| 命令 / 能力 | 说明 | 实测 |
+|---|---|---|
+| `ui_list` texts 上限 | v31：`CollectTexts` 8→200；新增 `uiName` 字段（活动界面名：MapMain/FateFeature/Guide/UpGrade/UpGradeAttr/PropSelect/GetReward/PlayerInfo/FateFeatureTip/DramaFortuitous/BattleEnd…） | ✅ 可读「境界：筑基中期/结晶初期」「修为：5976/5976」「成功率 80%」等；PlayerInfo 文本仍可能 >200 条被截（境界在属性页） |
+| `ui_snapshot` texts 上限 | v31：12→200 | — |
+| 修为加值 | `invoke targetKind=static typeName=CheatOps method=AddExp args=[1000]`；修为（界面）= exp − 2346（炼气累计）；加多了界面钳到上限 | ✅ 炼气 2346/2346；筑基 5976/5976；突破后 exp 不清零 |
+| 突破丹按阶段 | 炼气后期瓶颈→集气丸 1011855；筑基初期→洗髓丸 1011865；筑基中期→涤髓丸 1011875；结晶→化晶丹（六品 1011471…**一品 1011476** 最高品，成功率 30%→80%） | ✅ 均 `use_item` 消耗后即突破（isCreate 9/8/0 不一，但都消耗）；「请选择一颗X丸」的 UIPropSelect 选中确认不生效，直接 use_item 即可 |
+| 筑基方式选择（天道） | UpGrade 界面：`ui_click text=天道筑基 kind=toggle` → `G:btnAddRequire`+`G:btnAddRarity` → 天道筑基 `ButtonUpGrade` active → 点 → 直接进 UpGradeAttr「选择逆天改命」 | ✅ 必选材料：6 个 5031726/36/46/56/66/76 + 3 天材地宝 5081015/25/35；成功结果 **gradeID=6**（人道=4），确认天道更高 |
+| 结晶突破 | UpGrade(结晶)：toggle 结晶 → 快速放入 → 一品化晶丹 → 成功率 80% → ButtonUpGrade → `DramaFortuitous` 天劫「与天劫殊死一搏」→ Battle 开始战斗 → 32s → BattleEnd 确定 → UpGradeAttr 选「血祭进阶」→ 确定 → FateFeatureTip(说明，`Root/G:btnOK`) | ✅ gradeID=9 结晶初期，任务→「突破金丹境」0/1 |
+| 逆天改命气运 | UpGradeAttr：toggle 选项（血祭入门…/血祭进阶…）→ `Root/Button/G:goOK/G:btnOK` 确定 → FateFeatureTip 说明（`Root/G:btnOK` 连点）；确定第一次点可能时序未到（返回 ok 但稍后才出 tip），若 rejected element_not_interactable 等 1-2 秒再读 | ✅ |
+| 化晶丹被消耗 | `use_item 1011471` 返回 isCreate=0/createAction=0 但仍消耗化晶丹（勿在 UI 填好材料前误用） | ⚠ |
