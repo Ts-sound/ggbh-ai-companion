@@ -370,6 +370,7 @@ namespace MOD_GGBH01
                 if (type == "probe_units") return HandleProbeUnits(id, args);
                 if (type == "probe_bag") return HandleProbeBag(id);
                 if (type == "probe_builds") return HandleProbeBuilds(id);
+                if (type == "probe_quests") return HandleProbeQuests(id);
                 if (type == "chat") return HandleChat(id, args);
                 if (type == "dialogue_state") return HandleDialogueState(id);
                 if (type == "dialogue_next") return HandleDialogueNext(id);
@@ -393,6 +394,9 @@ namespace MOD_GGBH01
                 if (type == "ui_click_text") return HandleUiClickText(id, args);
                 if (type == "ui_snapshot") return HandleUiSnapshot(id);
                 if (type == "ui_click") return HandleUiClick(id, args);
+                if (type == "invoke") return HandleInvoke(id, args);
+                if (type == "get") return HandleGet(id, args);
+                if (type == "scene_snapshot") return HandleSceneSnapshot(id, args);
                 return CommandResult(false, id, "rejected", "unsupported_command", "不支持的命令: " + type);
             }
             catch (Exception ex)
@@ -635,6 +639,182 @@ namespace MOD_GGBH01
         private static WorldUnitBase FindUnit(string unitID)
         {
             try { return g.world.unit.GetUnit(unitID, false); } catch { return null; }
+        }
+
+        private static string TaskTypeName(int t)
+        {
+            if (t == 1) return "Main";
+            if (t == 2) return "School";
+            if (t == 3) return "Town";
+            if (t == 4) return "Fortuitous";
+            return "type" + t;
+        }
+
+        private static string SubBrief(object sub)
+        {
+            // 子建筑紧凑描述:名称+功能类型+子类名(完整 Describe 太冗长且含回引用)
+            string nm = "", bt = "", tn2 = "?";
+            try { tn2 = sub != null ? sub.GetType().Name : "?"; } catch { }
+            try
+            {
+                var pi = sub.GetType().GetProperty("name");
+                if (pi != null) { object v = pi.GetValue(sub, null); nm = v != null ? v.ToString() : ""; }
+            }
+            catch { }
+            try
+            {
+                var pi = sub.GetType().GetProperty("buildType");
+                if (pi != null) bt = DescribeValue(pi.GetValue(sub, null), 2);
+            }
+            catch { }
+            return "{\"name\":" + MiniJson.Quote(nm) + ",\"buildType\":" + bt + ",\"subType\":" + MiniJson.Quote(tn2) + "}";
+        }
+
+        private static string TaskTypeOf(WorldUnitBase player, TaskBase task)
+        {
+            try
+            {
+                for (int i = 1; i <= 4; i++)
+                {
+                    var list = player.GetTask((TaskType)i);
+                    if (list == null) continue;
+                    for (int j = 0; j < list.Count; j++)
+                    {
+                        if (list[j] == task) return TaskTypeName(i);
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        private static string TaskJson(TaskBase task, TaskBase curTask, TaskBase pathTask)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("{");
+            try
+            {
+                TaskDataBase d = task != null ? task.data : null;
+                string title = "", desc = "";
+                try { title = d != null ? (d.GetTitle() ?? "") : ""; } catch { }
+                try { desc = d != null ? (d.GetDesc() ?? "") : ""; } catch { }
+                if (desc.Length == 0) { try { desc = d != null ? (d.GetDescs(true) ?? "") : ""; } catch { } }
+                int ttype = -1;
+                string cname = "";
+                try
+                {
+                    if (d != null && d.taskBaseItem != null)
+                    {
+                        ttype = d.taskBaseItem.type;
+                        string raw = d.taskBaseItem.name ?? "";
+                        cname = raw;
+                        try { cname = GameTool.LS(raw); } catch { }
+                    }
+                }
+                catch { }
+                int cur = -1, max = -1;
+                try { cur = task.GetCurValue(); } catch { }
+                try { max = task.GetMaxValue(); } catch { }
+                bool isDest = false;
+                int dx = 0, dy = 0;
+                try
+                {
+                    isDest = d != null && d.isDestination;
+                    if (d != null) { dx = d.destination.x; dy = d.destination.y; }
+                }
+                catch { }
+                string resolvedType = TaskTypeOf(CheatOps.Player(), task);
+                sb.Append("\"type\":").Append(ttype)
+                  .Append(",\"typeName\":").Append(MiniJson.Quote(string.IsNullOrEmpty(resolvedType) ? TaskTypeName(ttype) : resolvedType))
+                  .Append(",\"confName\":").Append(MiniJson.Quote(cname))
+                  .Append(",\"title\":").Append(MiniJson.Quote(title))
+                  .Append(",\"desc\":").Append(MiniJson.Quote(desc))
+                  .Append(",\"curValue\":").Append(cur)
+                  .Append(",\"maxValue\":").Append(max)
+                  .Append(",\"isCur\":").Append(curTask != null && task == curTask ? "true" : "false")
+                  .Append(",\"isPath\":").Append(pathTask != null && task == pathTask ? "true" : "false")
+                  .Append(",\"hasDestination\":").Append(isDest ? "true" : "false")
+                  .Append(",\"destX\":").Append(dx).Append(",\"destY\":").Append(dy)
+                  .Append(",\"targets\":[");
+                try
+                {
+                    var tus = d != null ? d.GetTargetUnits() : null;
+                    if (tus != null)
+                    {
+                        for (int i = 0; i < tus.Count && i < 10; i++)
+                        {
+                            if (i > 0) sb.Append(',');
+                            sb.Append(UnitJson(tus[i], CheatOps.Player()));
+                        }
+                    }
+                }
+                catch { }
+                sb.Append("]");
+            }
+            catch (Exception ex) { sb.Append("\"error\":").Append(MiniJson.Quote(ex.Message)); }
+            sb.Append("}");
+            return sb.ToString();
+        }
+
+        private static string HandleProbeQuests(string id)
+        {
+            try
+            {
+                WorldUnitBase player = CheatOps.Player();
+                if (player == null) return ProbeResult(false, id, "rejected", "no_player", null);
+                // HUD 追踪任务(UIMapMainTask 组件,可能挂在 MapMain UI 下)
+                TaskBase curTask = null, pathTask = null;
+                string hudTexts = "";
+                try
+                {
+                    foreach (UIBase ui in AllUiBases())
+                    {
+                        if (ui == null) continue;
+                        GameObject go = null;
+                        try { go = ui.gameObject; } catch { }
+                        if (go == null) continue;
+                        UIMapMainTask mt = null;
+                        try { mt = ui.TryCast<UIMapMainTask>(); } catch { }
+                        if (mt == null)
+                        {
+                            try
+                            {
+                                var comps = go.GetComponentsInChildren<UIMapMainTask>(true);
+                                if (comps != null && comps.Length > 0) mt = comps[0];
+                            }
+                            catch { }
+                        }
+                        if (mt == null) continue;
+                        try { curTask = mt.taskCur; } catch { }
+                        try { pathTask = mt.taskPath; } catch { }
+                        try { hudTexts = CollectTexts(go, 20); } catch { }
+                        break;
+                    }
+                }
+                catch { }
+                StringBuilder sb = new StringBuilder();
+                sb.Append("{\"hudTexts\":[").Append(hudTexts).Append("],\"quests\":[");
+                bool first = true;
+                try
+                {
+                    var all = player.allTask;
+                    if (all != null)
+                    {
+                        for (int i = 0; i < all.Count && i < 60; i++)
+                        {
+                            TaskBase t = all[i];
+                            if (t == null) continue;
+                            if (!first) sb.Append(',');
+                            first = false;
+                            sb.Append(TaskJson(t, curTask, pathTask));
+                        }
+                    }
+                }
+                catch (Exception ex) { Debug.LogError("[GGBH01] probe_quests list error: " + ex); }
+                sb.Append("]}");
+                return ProbeResult(true, id, "ok", null, sb.ToString());
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] probe_quests error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
         }
 
         private static string HandleChat(string id, Dictionary<string, object> args)
@@ -1404,6 +1584,518 @@ namespace MOD_GGBH01
                 return ProbeResult(false, id, "rejected", "element_not_found", null);
             }
             catch (Exception ex) { Debug.LogError("[GGBH01] ui_click error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
+        }
+        // ---- 通用反射层(一次性做全,后续非必要不改 mod) ----
+        // invoke:按目标(player/unit/static/gprop)+方法名+参数调用任意游戏方法。
+        // get:从目标出发按点分路径读属性/字段。返回值经 DescribeValue 结构化序列化。
+        // 设计动机:游戏全部接口都在 Assembly-CSharp 里,桥接不做白名单;新玩法先用 invoke/get 探,跑通了在 companion 侧沉淀。
+
+        private static Type ResolveGameType(string typeName)
+        {
+            if (string.IsNullOrEmpty(typeName)) return null;
+            try { Type t = Type.GetType(typeName + ", Assembly-CSharp"); if (t != null) return t; } catch { }
+            try { Type t = Type.GetType(typeName); if (t != null) return t; } catch { }
+            try
+            {
+                foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    Type[] types = null;
+                    try { types = asm.GetTypes(); } catch { continue; }
+                    if (types == null) continue;
+                    foreach (Type t in types)
+                    {
+                        if (t.Name == typeName) return t;
+                    }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static bool ResolveTarget(Dictionary<string, object> args, out object target, out Type targetType, out string error)
+        {
+            target = null;
+            targetType = null;
+            error = null;
+            string kind = MiniJson.Str(args, "targetKind") ?? "player";
+            try
+            {
+                if (kind == "player")
+                {
+                    target = CheatOps.Player();
+                    if (target == null) { error = "no_player"; return false; }
+                    targetType = target.GetType();
+                    return true;
+                }
+                if (kind == "unit")
+                {
+                    string uid = MiniJson.Str(args, "unitID");
+                    target = FindUnit(uid);
+                    if (target == null) { error = "unit_not_found"; return false; }
+                    targetType = target.GetType();
+                    return true;
+                }
+                if (kind == "static")
+                {
+                    string tn = MiniJson.Str(args, "typeName");
+                    targetType = ResolveGameType(tn);
+                    if (targetType == null) { error = "type_not_found:" + tn; return false; }
+                    return true;
+                }
+                if (kind == "gprop")
+                {
+                    Type gt = ResolveGameType("g");
+                    string prop = MiniJson.Str(args, "prop");
+                    if (gt == null || string.IsNullOrEmpty(prop)) { error = "bad_gprop"; return false; }
+                    var pi = gt.GetProperty(prop);
+                    if (pi == null) { error = "g_prop_not_found:" + prop; return false; }
+                    target = pi.GetValue(null, null);
+                    if (target == null) { error = "g_prop_null:" + prop; return false; }
+                    targetType = target.GetType();
+                    return true;
+                }
+            }
+            catch (Exception ex) { error = "resolve_error:" + ex.Message; return false; }
+            error = "bad_target_kind:" + kind;
+            return false;
+        }
+
+        private static object ConvertArg(object raw, Type paramType)
+        {
+            if (raw == null) return null;
+            if (paramType == typeof(string)) return raw.ToString();
+            if (paramType == typeof(bool)) return Convert.ToBoolean(raw);
+            if (paramType.IsEnum) return Enum.ToObject(paramType, Convert.ToInt32(raw));
+            if (paramType.Name == "Vector2Int" && raw is List<object>)
+            {
+                var l = (List<object>)raw;
+                int x = l.Count > 0 ? Convert.ToInt32(l[0]) : 0;
+                int y = l.Count > 1 ? Convert.ToInt32(l[1]) : 0;
+                return new Vector2Int(x, y);
+            }
+            if (paramType == typeof(int)) return Convert.ToInt32(raw);
+            if (paramType == typeof(long)) return Convert.ToInt64(raw);
+            if (paramType == typeof(float)) return (float)Convert.ToDouble(raw);
+            if (paramType == typeof(double)) return Convert.ToDouble(raw);
+            if (paramType == typeof(object)) return raw;
+            return Convert.ChangeType(raw, paramType, System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        private static string DescribeValue(object obj, int depth)
+        {
+            return DescribeValue(obj, depth, new System.Collections.Generic.List<object>());
+        }
+
+        private static string DescribeValue(object obj, int depth, System.Collections.Generic.List<object> seen)
+        {
+            if (obj == null) return "null";
+            if (depth > 3) return "\"(深度限制)\"";
+            foreach (object s in seen)
+            {
+                if (object.ReferenceEquals(s, obj)) return "\"(循环引用)\"";
+            }
+            seen.Add(obj);
+            Type t = obj.GetType();
+            string tn = t.Name;
+            try
+            {
+                if (obj is string)
+                {
+                    string s = (string)obj;
+                    if (s.Length > 300) s = s.Substring(0, 300);
+                    return MiniJson.Quote(s);
+                }
+                if (t.IsEnum) return "{\"enum\":" + MiniJson.Quote(obj.ToString()) + ",\"value\":" + Convert.ToInt32(obj) + "}";
+                if (obj is bool)
+                    return (bool)obj ? "true" : "false";
+                if (obj is float || obj is double)
+                {
+                    double dv = Convert.ToDouble(obj);
+                    if (double.IsNaN(dv) || double.IsInfinity(dv)) return MiniJson.Quote(dv.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    return dv.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                }
+                if (obj is int || obj is long || obj is short || obj is byte || obj is uint || obj is ulong)
+                    return Convert.ToString(obj, System.Globalization.CultureInfo.InvariantCulture);
+                if (tn == "Vector2Int")
+                {
+                    int x = 0, y = 0;
+                    try { x = (int)t.GetField("x").GetValue(obj); } catch { }
+                    try { y = (int)t.GetField("y").GetValue(obj); } catch { }
+                    return "{\"x\":" + x + ",\"y\":" + y + "}";
+                }
+                // Il2Cpp 泛型集合包装类不实现非泛型 IEnumerable,用 Count+默认索引器展开
+                var countPi = t.GetProperty("Count");
+                System.Reflection.PropertyInfo defProp = null;
+                try
+                {
+                    foreach (var cand in t.GetProperties())
+                    {
+                        if (cand.GetIndexParameters().Length == 1 && cand.Name == "Item") { defProp = cand; break; }
+                    }
+                }
+                catch { }
+                if (countPi != null && defProp != null && defProp.GetIndexParameters().Length == 1 && tn != "String")
+                {
+                    var sb3 = new StringBuilder();
+                    sb3.Append("{\"__list\":[");
+                    int cnt = 0;
+                    try { cnt = Convert.ToInt32(countPi.GetValue(obj, null)); } catch { cnt = 0; }
+                    int lim = Math.Min(cnt, 25);
+                    bool f3 = true;
+                    for (int idx = 0; idx < lim; idx++)
+                    {
+                        object item = null;
+                        try { item = defProp.GetValue(obj, new object[] { idx }); } catch { }
+                        if (!f3) sb3.Append(',');
+                        f3 = false;
+                        sb3.Append(DescribeValue(item, depth + 1, seen));
+                    }
+                    sb3.Append("],\"count\":").Append(cnt).Append('}');
+                    return sb3.ToString();
+                }
+                if (obj is System.Collections.IEnumerable)
+                {
+                    var sb = new StringBuilder();
+                    sb.Append("{\"__list\":[");
+                    int n = 0;
+                    bool first = true;
+                    foreach (object item in (System.Collections.IEnumerable)obj)
+                    {
+                        n++;
+                        if (n > 25) break;
+                        if (!first) sb.Append(',');
+                        first = false;
+                        sb.Append(DescribeValue(item, depth + 1, seen));
+                    }
+                    sb.Append("],\"count\":").Append(n).Append("}");
+                    return sb.ToString();
+                }
+                var sb2 = new StringBuilder();
+                sb2.Append("{\"__type\":").Append(MiniJson.Quote(tn)).Append(",\"props\":{");
+                int taken = 0;
+                bool any = false;
+                var members = new System.Collections.Generic.List<KeyValuePair<string, object>>();
+                try
+                {
+                    foreach (var pi in t.GetProperties())
+                    {
+                        if (!pi.CanRead || pi.GetIndexParameters().Length > 0) continue;
+                        if (pi.Name == "Il2CppType" || pi.Name == "Pointer" || pi.Name == "WasCollected") continue;
+                        object v = null;
+                        try { v = pi.GetValue(obj, null); } catch { continue; }
+                        members.Add(new KeyValuePair<string, object>(pi.Name, v));
+                    }
+                }
+                catch { }
+                try
+                {
+                    foreach (var fi in t.GetFields())
+                    {
+                        if (fi.Name.StartsWith("Native")) continue;
+                        object v = null;
+                        try { v = fi.GetValue(obj); } catch { continue; }
+                        members.Add(new KeyValuePair<string, object>(fi.Name, v));
+                    }
+                }
+                catch { }
+                foreach (var kv in members)
+                {
+                    if (taken >= 18) break;
+                    taken++;
+                    if (any) sb2.Append(',');
+                    any = true;
+                    sb2.Append(MiniJson.Quote(kv.Key)).Append(':');
+                    sb2.Append(DescribeValue(kv.Value, depth + 1, seen));
+                }
+                sb2.Append('}');
+                foreach (string mn in tn.Contains("Task") ? new string[] { "GetTitle", "GetDesc" } : new string[0])
+                {
+                    try
+                    {
+                        var mi = t.GetMethod(mn, Type.EmptyTypes);
+                        if (mi != null && mi.ReturnType == typeof(string))
+                        {
+                            object v = mi.Invoke(obj, null);
+                            string s = v != null ? v.ToString() : "";
+                            if (s.Length > 0)
+                            {
+                                if (s.Length > 300) s = s.Substring(0, 300);
+                                sb2.Append(",\"_").Append(mn).Append("\":").Append(MiniJson.Quote(s));
+                            }
+                        }
+                    }
+                    catch { }
+                }
+                try
+                {
+                    var mi2 = tn.Contains("Task") ? t.GetMethod("GetTargetUnits", Type.EmptyTypes) : null;
+                    if (mi2 != null)
+                    {
+                        object v = mi2.Invoke(obj, null);
+                        if (v != null) sb2.Append(",\"_targets\":").Append(DescribeValue(v, depth + 1, seen));
+                    }
+                }
+                catch { }
+                sb2.Append('}');
+                return sb2.ToString();
+            }
+            catch (Exception ex)
+            {
+                return "{\"error\":" + MiniJson.Quote(ex.Message) + "}";
+            }
+        }
+
+        private static string HandleInvoke(string id, Dictionary<string, object> args)
+        {
+            string method = MiniJson.Str(args, "method");
+            object target;
+            Type targetType;
+            string error;
+            if (!ResolveTarget(args, out target, out targetType, out error))
+                return ProbeResult(false, id, "rejected", error, null);
+            if (string.IsNullOrEmpty(method)) return ProbeResult(false, id, "rejected", "bad_request", null);
+            var rawArgs = new List<object>();
+            object rawObj;
+            if (args.TryGetValue("args", out rawObj) && rawObj is List<object>) rawArgs = (List<object>)rawObj;
+            Exception lastEx = null;
+            try
+            {
+                foreach (var mi in targetType.GetMethods())
+                {
+                    if (mi.Name != method) continue;
+                    var ps = mi.GetParameters();
+                    if (ps.Length != rawArgs.Count) continue;
+                    if (target == null && !mi.IsStatic) continue;
+                    if (target != null && mi.IsStatic) continue;
+                    object[] conv = new object[ps.Length];
+                    bool okConv = true;
+                    for (int i = 0; i < ps.Length; i++)
+                    {
+                        try { conv[i] = ConvertArg(rawArgs[i], ps[i].ParameterType); }
+                        catch { okConv = false; break; }
+                    }
+                    if (!okConv) continue;
+                    object result = mi.Invoke(target, conv);
+                    string data = "{\"method\":" + MiniJson.Quote(method) + ",\"result\":" + DescribeValue(result, 0) + "}";
+                    Debug.Log("[GGBH01] invoke " + targetType.Name + "." + method + " ok");
+                    return ProbeResult(true, id, "ok", null, data);
+                }
+            }
+            catch (Exception ex) { lastEx = ex; }
+            string em = lastEx != null ? lastEx.Message : "method_not_found";
+            return ProbeResult(false, id, "rejected", "invoke_failed", "{\"error\":" + MiniJson.Quote(em) + "}");
+        }
+
+        private static string HandleGet(string id, Dictionary<string, object> args)
+        {
+            string path = MiniJson.Str(args, "path");
+            object target;
+            Type targetType;
+            string error;
+            if (!ResolveTarget(args, out target, out targetType, out error))
+                return ProbeResult(false, id, "rejected", error, null);
+            if (string.IsNullOrEmpty(path)) return ProbeResult(false, id, "rejected", "bad_request", null);
+            object cur = target;
+            Type curType = targetType;
+            foreach (string seg in path.Split('.'))
+            {
+                if (cur == null || curType == null) return ProbeResult(false, id, "rejected", "null_in_path:" + seg, null);
+                object next = null;
+                bool found = false;
+                try
+                {
+                    var pi = curType.GetProperty(seg);
+                    if (pi != null && pi.CanRead) { next = pi.GetValue(cur, null); found = true; }
+                }
+                catch { }
+                if (!found)
+                {
+                    try
+                    {
+                        var fi = curType.GetField(seg);
+                        if (fi != null) { next = fi.GetValue(cur); found = true; }
+                    }
+                    catch { }
+                }
+                if (!found) return ProbeResult(false, id, "rejected", "member_not_found:" + seg, null);
+                cur = next;
+                curType = cur != null ? cur.GetType() : null;
+            }
+            string data = "{\"path\":" + MiniJson.Quote(path) + ",\"value\":" + DescribeValue(cur, 0) + "}";
+            return ProbeResult(true, id, "ok", null, data);
+        }
+
+        private static void FindTrackedTasks(out TaskBase curTask, out TaskBase pathTask)
+        {
+            curTask = null;
+            pathTask = null;
+            try
+            {
+                foreach (UIBase ui in AllUiBases())
+                {
+                    if (ui == null) continue;
+                    GameObject go = null;
+                    try { go = ui.gameObject; } catch { }
+                    if (go == null) continue;
+                    UIMapMainTask mt = null;
+                    try { mt = ui.TryCast<UIMapMainTask>(); } catch { }
+                    if (mt == null)
+                    {
+                        try
+                        {
+                            var comps = go.GetComponentsInChildren<UIMapMainTask>(true);
+                            if (comps != null && comps.Length > 0) mt = comps[0];
+                        }
+                        catch { }
+                    }
+                    if (mt == null) continue;
+                    try { curTask = mt.taskCur; } catch { }
+                    try { pathTask = mt.taskPath; } catch { }
+                    break;
+                }
+            }
+            catch { }
+        }
+
+        private static string HandleSceneSnapshot(string id, Dictionary<string, object> args)
+        {
+            int? rArg = MiniJson.Int(args, "radius");
+            int radius = rArg.HasValue ? rArg.Value : 12;
+            try
+            {
+                WorldUnitBase player = CheatOps.Player();
+                SceneMap map = FindSceneMap();
+                MapWorldMgr world = map != null ? map.world : null;
+                if (player == null || world == null)
+                    return ProbeResult(false, id, "rejected", "not_in_map", null);
+                Vector2Int pp = new Vector2Int(0, 0);
+                try { pp = world.playerPoint; } catch { }
+                StringBuilder sb = new StringBuilder();
+                sb.Append("{\"playerPoint\":{\"x\":").Append(pp.x).Append(",\"y\":").Append(pp.y).Append("},\"radius\":").Append(radius).Append(",\"builds\":[");
+                bool first = true;
+                int buildTypeCount = 0;
+                try
+                {
+                    var builds = g.world != null && g.world.build != null ? g.world.build.GetBuilds() : null;
+                    if (builds != null)
+                    {
+                        for (int i = 0; i < builds.Count; i++)
+                        {
+                            MapBuildBase b = builds[i];
+                            if (b == null) continue;
+                            Vector2Int pt = new Vector2Int(0, 0);
+                            try { pt = b.GetOrigiPoint(); } catch { }
+                            int dist = Math.Abs(pt.x - pp.x) + Math.Abs(pt.y - pp.y);
+                            bool atPoint = false;
+                            try
+                            {
+                                var pts = b.points;
+                                if (pts != null)
+                                {
+                                    for (int j = 0; j < pts.Length; j++)
+                                    {
+                                        if (pts[j].x == pp.x && pts[j].y == pp.y) { atPoint = true; break; }
+                                    }
+                                }
+                            }
+                            catch { }
+                            if (!atPoint && dist > radius) continue;
+                            buildTypeCount++;
+                            if (buildTypeCount > 25) break;
+                            if (!first) sb.Append(',');
+                            first = false;
+                            string nm = "";
+                            try { nm = b.name ?? ""; } catch { }
+                            string btn = "?";
+                            try { btn = b.GetType().Name; } catch { }
+                            sb.Append("{\"name\":").Append(MiniJson.Quote(nm))
+                              .Append(",\"type\":").Append(MiniJson.Quote(btn))
+                              .Append(",\"x\":").Append(pt.x).Append(",\"y\":").Append(pt.y)
+                              .Append(",\"dist\":").Append(dist)
+                              .Append(",\"atPlayerPoint\":").Append(atPoint ? "true" : "false")
+                              .Append(",\"openPoints\":[");
+                            try
+                            {
+                                var ops = b.GetOpenBuildPoints();
+                                if (ops != null)
+                                {
+                                    for (int j = 0; j < ops.Length && j < 8; j++)
+                                    {
+                                        if (j > 0) sb.Append(',');
+                                        sb.Append("{\"x\":").Append(ops[j].x).Append(",\"y\":").Append(ops[j].y).Append('}');
+                                    }
+                                }
+                            }
+                            catch { }
+                            sb.Append("],\"subs\":[");
+                            try
+                            {
+                                var subs = b.allBuildSub;
+                                if (subs != null)
+                                {
+                                    bool sFirst = true;
+                                    foreach (var kv in subs)
+                                    {
+                                        if (!sFirst) sb.Append(',');
+                                        sFirst = false;
+                                        sb.Append(SubBrief(kv.Value));
+                                    }
+                                }
+                            }
+                            catch { }
+                            sb.Append("]}");
+                        }
+                    }
+                }
+                catch (Exception ex) { Debug.LogError("[GGBH01] scene builds error: " + ex); }
+                sb.Append("],\"buildAtPoint\":");
+                try
+                {
+                    MapBuildBase at = g.world.build.GetBuild(pp);
+                    if (at == null) sb.Append("null");
+                    else
+                    {
+                        string nm2 = "";
+                        try { nm2 = at.name ?? ""; } catch { }
+                        string bt2 = "?";
+                        try { bt2 = at.GetType().Name; } catch { }
+                        sb.Append("{\"name\":").Append(MiniJson.Quote(nm2)).Append(",\"type\":").Append(MiniJson.Quote(bt2)).Append('}');
+                    }
+                }
+                catch { sb.Append("null"); }
+                sb.Append(",\"units\":[");
+                bool uFirst = true;
+                int uCount = 0;
+                try
+                {
+                    var units = g.world.unit.GetUnit(pp, radius, false);
+                    if (units != null)
+                    {
+                        for (int i = 0; i < units.Count && uCount < 30; i++)
+                        {
+                            WorldUnitBase u = units[i];
+                            if (u == null || u == player) continue;
+                            Vector2Int up = new Vector2Int(0, 0);
+                            try { if (u.data != null && u.data.unitData != null) up = u.data.unitData.GetPoint(); } catch { }
+                            int ud = Math.Abs(up.x - pp.x) + Math.Abs(up.y - pp.y);
+                            if (ud > radius) continue;
+                            uCount++;
+                            if (!uFirst) sb.Append(',');
+                            uFirst = false;
+                            sb.Append(UnitJson(u, player));
+                        }
+                    }
+                }
+                catch { }
+                sb.Append("],\"trackedTask\":");
+                TaskBase curT, pathT;
+                FindTrackedTasks(out curT, out pathT);
+                if (curT == null && pathT == null) sb.Append("null");
+                else sb.Append("{\"cur\":").Append(curT != null ? TaskJson(curT, curT, pathT) : "null").Append(",\"path\":").Append(pathT != null ? TaskJson(pathT, curT, pathT) : "null").Append('}');
+                sb.Append('}');
+                return ProbeResult(true, id, "ok", null, sb.ToString());
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] scene_snapshot error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
         }
     }
 }

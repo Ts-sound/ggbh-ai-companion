@@ -63,3 +63,54 @@
 - 读背包与灵石：`probe_bag`；灵石条目 propsID=10001 只在 allProps
 - 发灵石：`RewardPropMoney(n)` 已验（CheatOps 同法）
 - 枚举人/建筑、寻路预检、开对话、关对话：均已验（见上表）
+
+## 第 11 轮（v22 通用层，2026-12-15 21:56–）：一次性通用接口，之后不再为探接口改 mod
+
+v22 新增（CompanionBridge.cs；SHA256 ADE2798F…）：
+
+- `invoke{targetKind, unitID?, typeName?, prop?, method, args[]}`：反射调用任意目标对象的公开方法。
+  - targetKind：`player`（g.world.playerUnit）、`unit`（需 unitID，走 g.world.unit.GetUnit）、
+    `static`（typeName，Type.GetType(name+", Assembly-CSharp") 再兜底扫 AppDomain）、
+    `gprop`（prop = `g` 类的直接属性，如 `world`/`data`/`conf`/`zone` 等）。
+  - 参数转换：string/bool/int/long/float/double、枚举（int→enum）、Vector2Int（[x,y]）。
+  - 返回经 `DescribeValue` 结构化描述（深度 3、成员上限 18、循环引用保护）。
+  - 已验：`static GameTool.LS`、`player.GetTask(1)`。
+- `get{targetKind..., path:"a.b.c"}`：按点分路径读属性/字段；支持列表/字典经 Count+Item 展开（前 25 项）。
+  - 已验：`gprop=world path=playerUnit.data.unitData.unitID` → `ic2Mee`；
+    `gprop=data path=grid.allGrid`（GridData 缩略，前 25 项）；
+    `gprop=conf path=worldGridInfoTip._allConfList`（配置表前 25 项）。
+- `scene_snapshot{radius}`：当前格点位、附近建筑（含子建筑 name/buildType/subType）、buildAtPoint、附近单位、trackedTask（恒 null，改用 probe_quests）。
+- **能力边界（重要）**：
+  - `gprop` 只能取 `g` 的直接属性，`get` 的 path 只能走属性/字段，**不支持方法/索引器**；`invoke` 只能调用目标对象自身的方法。
+  - 因此够不到 `SceneMap.world`（MapWorldMgr）、`SceneBattle`、`g.data.grid.GetGridData(point)` 等深层对象；需要新能力就得改 mod（当前冻结 v22，不再改）。
+  - `DescribeValue` 有循环保护与深度/数量上限（防无限递归卡死主线程，必须保留）。
+
+主线任务实读（probe_quests）：
+
+- 「前往太行山」type=110，desc「前往太行山中，调查村民口中的妖怪。任务目标：灵宣镇西方 难度：简单 进度 0/1」，dest=(16,12)（无名建筑，事件触发点）。
+- 「回城镇休整」type=111，desc「回到新达镇中，前往客栈恢复自身状态。…」dest=(12,6)。
+- 「提升修为」type=111，无目的地（hasDestination=false）：在大地图寻找灵气充沛之地提升修为/突破；瓶颈用聚气丸（坊市）。
+
+## 第 12 轮（2026-12-15 22:00–23:40）：主线游玩 + 修炼条件探查
+
+主线链路（事件 UI 靠 `ui_snapshot` 按钮文字决策，全程不盲点）：
+
+1. 任务目的地 (16,12) → `path_check`+`move_to` arrived → 事件 UI「愚公移山」。
+2. 事件按钮「确定」`Root/G:goAnim/Grid/Image/G:goBtnRoot/G:goBtnItem(Clone)/Button` 翻页 ×3 → 选项「接近山洞 / 暂且离开」（同 path，按文字）→ 选「接近山洞」。
+3. 确定 → 「进入战斗」→ VS 界面空文本按钮 `Grid/GameObject/G:btnBattle` → 场景 Battle → 「开始战斗」`Group:StartBattle/Image/G:btnStart`。
+4. **此战为剧情必败**：约 27 秒后出现台词「（唔…这样下去我必败无疑！必须要想办法逃走。)」→ 点 `G:btnNext` 继续 →「…」→ 确定 → 奖励 UI「获得道具/技能突破」`Image/Image/G:btnOK` → 战斗概况「确 定」`Root/Item1/G:btnOK` → 回地图。
+   - 即使 `god`（hp 999999）也会败北（战后 hp≈154/315）。第一次打（22:10）耗时 00:24、承受伤害 158、造成伤害 0；第二次（23:20）耗时 00:27。**别反复重试**，这就是剧本。
+5. 回地图对话「（凭我现在的状态，根本无法战胜敌人...先回城镇休整吧。）」确定 → 任务「回城镇休整」。
+6. 到 (12,6) 新达镇 → 点建筑「客栈」`.../Fix/2004/G:goBuildItem(Clone)/Icon` → 点「投宿」`G:btnOK` → HP 回满 → 对话确定 → 任务「提升修为」。
+
+修炼/灵气探查：
+
+- HUD 文本含「经:x 纬:y」「灵气：N」「风水：N」「药材：N」；随选中格变化。**灵气 = GridData.anima**：(19,9) 愚村=0、(18,9)=11、(18,10)=13。
+- `btnImmortal`（快捷键 T，右下角修炼图标）在灵气 11/13 的格子上仍 `active=false`；条件未明，阈值待查。
+- 配置 `worldGridInfoTip`（type=1 灵气）档位：value 0 白 / 30 白 / 100 绿 / 200 品红 / 300 橙。蓝色灵气可能来自地形渲染，不是该档位。
+- 移动消耗天数：连走多格后弹「本月时间不足，是否跳过本月」（是=`Window/G:imgBg/G:btn1`，否=`G:btn3`）→ 点「是」跳过本月可继续；跳过月可能刷新 NPC/事件。
+- 视图截图：先置顶游戏窗口（`Alt` 键解锁前台 + `SetWindowPos` 置顶 + `SetForegroundWindow`）再 `pyautogui.screenshot`；否则截到 DSH 窗口。
+- ESC 菜单：回到游戏 / **保存游戏** / 重新载入当前存档 / 游戏设置 / 返回主界面 / 退出游戏。**未保存的进度在重启后回到上一个存档点**（本轮 23:15 重进后回到「前往太行山」）。
+- 世界地图（M 按钮 `Group:PlayerInfo/G:goPlayerInfo/G:btnMinMap`）：永宁州/雷泽/白源区，未探索区域是黑雾；地图 UI 有地点分类筛选。
+
+
