@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Text;
 using UnityEngine;
 
@@ -379,12 +380,16 @@ namespace MOD_GGBH01
                 if (type == "use_item") return HandleUseItem(id, args);
                 if (type == "study_book") return HandleStudyBook(id, args);
                 if (type == "add_item") return HandleAddItem(id, args);
+                if (type == "remove_item") return HandleRemoveItem(id, args);
                 if (type == "find_item") return HandleFindItem(id, args);
                 if (type == "give_item") return HandleGiveItem(id, args);
                 if (type == "add_money") return HandleAddMoney(id, args);
                 if (type == "path_check") return HandlePathCheck(id, args);
                 if (type == "set_hp") return HandleSetHp(id, args);
                 if (type == "god") return HandleGod(id);
+                if (type == "set_attr") return HandleSetAttr(id, args);
+                if (type == "attrs") return HandleAttrs(id, args);
+                if (type == "set") return HandleSet(id, args);
                 if (type == "enter_build") return HandleEnterBuild(id, args);
                 if (type == "close_all_ui") return HandleCloseAllUI(id);
                 if (type == "battle_start") return HandleBattleStart(id, args);
@@ -1177,6 +1182,257 @@ namespace MOD_GGBH01
                 return ProbeResult(true, id, "ok", null, "{}");
             }
             catch (Exception ex) { Debug.LogError("[GGBH01] god error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
+        }
+
+        private static FieldInfo[] DynIntFields(WorldUnitDynData dyn)
+        {
+            return typeof(WorldUnitDynData).GetFields(BindingFlags.Public | BindingFlags.Instance);
+        }
+
+        private static PropertyInfo[] DynIntProps()
+        {
+            return typeof(WorldUnitDynData).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        }
+
+        private static DynInt FindDynInt(WorldUnitDynData dyn, string field)
+        {
+            if (dyn == null || string.IsNullOrEmpty(field)) return null;
+            try
+            {
+                PropertyInfo[] props = DynIntProps();
+                for (int i = 0; i < props.Length; i++)
+                {
+                    PropertyInfo p = props[i];
+                    if (p.Name != field) continue;
+                    if (p.PropertyType != typeof(DynInt) || !p.CanRead) return null;
+                    return p.GetValue(dyn, null) as DynInt;
+                }
+                FieldInfo[] fields = DynIntFields(dyn);
+                for (int i = 0; i < fields.Length; i++)
+                {
+                    FieldInfo f = fields[i];
+                    if (f.Name != field) continue;
+                    if (f.FieldType != typeof(DynInt)) return null;
+                    return f.GetValue(dyn) as DynInt;
+                }
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] FindDynInt error: " + ex); }
+            return null;
+        }
+
+        private static string HandleSetAttr(string id, Dictionary<string, object> args)
+        {
+            string field = MiniJson.Str(args, "field");
+            int? value = MiniJson.Int(args, "value");
+            string unitID = MiniJson.Str(args, "unitID");
+            try
+            {
+                WorldUnitDynData dyn = DynOf(unitID);
+                if (dyn == null || string.IsNullOrEmpty(field) || !value.HasValue)
+                    return ProbeResult(false, id, "rejected", dyn == null ? "unit_not_found" : "bad_request", null);
+                DynInt di = FindDynInt(dyn, field);
+                if (di == null) return ProbeResult(false, id, "rejected", "attr_not_found:" + field, null);
+                int before = CheatOps.ReadValue(di);
+                string msg = CheatOps.SetAttr(field, di, value.Value);
+                int after = CheatOps.ReadValue(di);
+                Debug.Log("[GGBH01] set_attr unit=" + (unitID ?? "player") + " field=" + field + " " + before + " -> " + after + " (" + msg + ")");
+                string data = "{\"unitID\":" + MiniJson.Quote(unitID ?? "") + ",\"field\":" + MiniJson.Quote(field) + ",\"before\":" + before + ",\"after\":" + after + ",\"message\":" + MiniJson.Quote(msg) + "}";
+                return ProbeResult(true, id, "ok", null, data);
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] set_attr error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
+        }
+
+        private static string HandleAttrs(string id, Dictionary<string, object> args)
+        {
+            string match = MiniJson.Str(args, "match");
+            string unitID = MiniJson.Str(args, "unitID");
+            try
+            {
+                WorldUnitDynData dyn = DynOf(unitID);
+                if (dyn == null) return ProbeResult(false, id, "rejected", "no_player", null);
+                StringBuilder sb = new StringBuilder();
+                sb.Append("{\"attrs\":[");
+                int n = 0;
+                HashSet<string> seen = new HashSet<string>();
+                Action<string, DynInt> add = (name, di) =>
+                {
+                    if (di == null || n >= 260) return;
+                    if (!seen.Add(name)) return;
+                    if (!string.IsNullOrEmpty(match))
+                    {
+                        string label = CheatOps.Label(name);
+                        if (name.IndexOf(match, StringComparison.OrdinalIgnoreCase) < 0 && label.IndexOf(match, StringComparison.OrdinalIgnoreCase) < 0) return;
+                    }
+                    if (n > 0) sb.Append(',');
+                    sb.Append("{\"field\":").Append(MiniJson.Quote(name))
+                      .Append(",\"label\":").Append(MiniJson.Quote(CheatOps.Label(name)))
+                      .Append(",\"base\":").Append(CheatOps.ReadBase(di))
+                      .Append(",\"value\":").Append(CheatOps.ReadValue(di)).Append('}');
+                    n++;
+                };
+                try
+                {
+                    PropertyInfo[] props = DynIntProps();
+                    for (int i = 0; i < props.Length; i++)
+                    {
+                        PropertyInfo p = props[i];
+                        if (p.PropertyType != typeof(DynInt) || !p.CanRead) continue;
+                        DynInt di = null;
+                        try { di = p.GetValue(dyn, null) as DynInt; } catch { }
+                        add(p.Name, di);
+                    }
+                }
+                catch { }
+                try
+                {
+                    FieldInfo[] fields = DynIntFields(dyn);
+                    for (int i = 0; i < fields.Length; i++)
+                    {
+                        FieldInfo f = fields[i];
+                        if (f.FieldType != typeof(DynInt)) continue;
+                        DynInt di = null;
+                        try { di = f.GetValue(dyn) as DynInt; } catch { }
+                        add(f.Name, di);
+                    }
+                }
+                catch { }
+                sb.Append("],\"count\":").Append(n).Append('}');
+                return ProbeResult(true, id, "ok", null, sb.ToString());
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] attrs error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
+        }
+
+        private static WorldUnitDynData DynOf(string unitID)
+        {
+            if (string.IsNullOrEmpty(unitID)) return CheatOps.Dyn();
+            try
+            {
+                WorldUnitBase u = FindUnit(unitID);
+                return u != null && u.data != null ? u.data.dynUnitData : null;
+            }
+            catch { return null; }
+        }
+
+        private static string HandleSet(string id, Dictionary<string, object> args)
+        {
+            string path = MiniJson.Str(args, "path");
+            object rawValue;
+            bool hasValue = args.TryGetValue("value", out rawValue);
+            object target; Type targetType; string error;
+            if (!ResolveTarget(args, out target, out targetType, out error))
+                return ProbeResult(false, id, "rejected", error, null);
+            if (string.IsNullOrEmpty(path) || !hasValue || target == null)
+                return ProbeResult(false, id, "rejected", "bad_request", null);
+            try
+            {
+                string[] segs = path.Split('.');
+                object cur = target;
+                Type curType = targetType;
+                for (int i = 0; i < segs.Length - 1; i++)
+                {
+                    string seg = segs[i];
+                    object next = null;
+                    bool found = false;
+                    try
+                    {
+                        PropertyInfo pi = curType.GetProperty(seg);
+                        if (pi != null && pi.CanRead) { next = pi.GetValue(cur, null); found = true; }
+                    }
+                    catch { }
+                    if (!found)
+                    {
+                        try
+                        {
+                            FieldInfo fi = curType.GetField(seg);
+                            if (fi != null) { next = fi.GetValue(cur); found = true; }
+                        }
+                        catch { }
+                    }
+                    if (!found) return ProbeResult(false, id, "rejected", "member_not_found:" + seg, null);
+                    if (next == null) return ProbeResult(false, id, "rejected", "null_in_path:" + seg, null);
+                    cur = next;
+                    curType = next.GetType();
+                }
+                string leaf = segs[segs.Length - 1];
+                PropertyInfo lp = curType.GetProperty(leaf);
+                FieldInfo lf = lp == null ? curType.GetField(leaf) : null;
+                if (lp == null && lf == null) return ProbeResult(false, id, "rejected", "member_not_found:" + leaf, null);
+                Type memberType = lp != null ? lp.PropertyType : lf.FieldType;
+                if (memberType == typeof(DynInt))
+                {
+                    DynInt di = null;
+                    try { di = (lp != null ? lp.GetValue(cur, null) : lf.GetValue(cur)) as DynInt; } catch { }
+                    if (di == null) return ProbeResult(false, id, "rejected", "dynint_null:" + leaf, null);
+                    int beforeBase = CheatOps.ReadBase(di);
+                    int beforeVal = CheatOps.ReadValue(di);
+                    int nv = Convert.ToInt32(rawValue);
+                    di.baseValue = nv;
+                    Debug.Log("[GGBH01] set " + path + " (DynInt) base=" + beforeBase + " -> " + nv);
+                    string dd = "{\"path\":" + MiniJson.Quote(path) + ",\"dynInt\":true,\"beforeBase\":" + beforeBase + ",\"beforeValue\":" + beforeVal
+                        + ",\"afterBase\":" + CheatOps.ReadBase(di) + ",\"afterValue\":" + CheatOps.ReadValue(di) + "}";
+                    return ProbeResult(true, id, "ok", null, dd);
+                }
+                object before = null;
+                try { before = lp != null ? lp.GetValue(cur, null) : lf.GetValue(cur); } catch { }
+                object conv;
+                try { conv = ConvertArg(rawValue, memberType); }
+                catch (Exception cex) { return ProbeResult(false, id, "rejected", "bad_value_type:" + memberType.Name + ":" + cex.Message, null); }
+                try
+                {
+                    if (lp != null)
+                    {
+                        if (!lp.CanWrite) return ProbeResult(false, id, "rejected", "read_only:" + leaf, null);
+                        lp.SetValue(cur, conv, null);
+                    }
+                    else
+                    {
+                        if (lf.IsInitOnly || lf.IsLiteral) return ProbeResult(false, id, "rejected", "read_only:" + leaf, null);
+                        lf.SetValue(cur, conv);
+                    }
+                }
+                catch (Exception sex)
+                {
+                    Exception inner = sex.InnerException != null ? sex.InnerException : sex;
+                    return ProbeResult(false, id, "rejected", "set_failed:" + inner.Message, null);
+                }
+                string data = "{\"path\":" + MiniJson.Quote(path) + ",\"before\":" + DescribeValue(before, 0) + ",\"after\":" + DescribeValue(conv, 0) + "}";
+                Debug.Log("[GGBH01] set " + path + " ok");
+                return ProbeResult(true, id, "ok", null, data);
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] set error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
+        }
+
+        private static string HandleRemoveItem(string id, Dictionary<string, object> args)
+        {
+            int? propsID = MiniJson.Int(args, "propsID");
+            string soleID = MiniJson.Str(args, "soleID");
+            int? count = MiniJson.Int(args, "count");
+            try
+            {
+                WorldUnitBase player = CheatOps.Player();
+                if (player == null) return ProbeResult(false, id, "rejected", "not_in_world", null);
+                if (!string.IsNullOrEmpty(soleID))
+                {
+                    DataProps.PropsData pd = player.data.unitData.propData.GetProps(soleID);
+                    if (pd == null) return ProbeResult(false, id, "rejected", "item_not_found", null);
+                    int c = count.HasValue && count.Value > 0 ? count.Value : 1;
+                    if (c <= 1) player.data.unitData.propData.DelProps(soleID);
+                    else player.data.unitData.propData.DelProps(soleID, c);
+                    Debug.Log("[GGBH01] remove_item soleID=" + soleID + " count=" + c);
+                    return ProbeResult(true, id, "ok", null, "{\"soleID\":" + MiniJson.Quote(soleID) + ",\"count\":" + c + "}");
+                }
+                if (propsID.HasValue)
+                {
+                    Il2CppSystem.Collections.Generic.List<DataProps.PropsData> list = player.data.unitData.propData.GetProps(propsID.Value);
+                    if (list == null || list.Count == 0) return ProbeResult(false, id, "rejected", "item_not_found", null);
+                    int c = count.HasValue && count.Value > 0 ? count.Value : 1;
+                    player.data.unitData.propData.DelProps(propsID.Value, c);
+                    Debug.Log("[GGBH01] remove_item propsID=" + propsID.Value + " count=" + c);
+                    return ProbeResult(true, id, "ok", null, "{\"propsID\":" + propsID.Value + ",\"count\":" + c + "}");
+                }
+                return ProbeResult(false, id, "rejected", "bad_request", null);
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] remove_item error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
         }
 
         private static string HandleEnterBuild(string id, Dictionary<string, object> args)

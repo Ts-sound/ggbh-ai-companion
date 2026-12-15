@@ -9,7 +9,14 @@
 1. **mod 一次性做全，非必要不改 mod**。
    - 新能力/新玩法优先在 `companion` 侧用已有桥接命令与脚本组合完成（`invoke/get/ui_click/ui_snapshot/probe_*/use_item/give_item/add_item/...`）。
    - 只有当现有接口确实做不到（崩溃 bug、缺数据读口、无法替代的操作）才改 mod；改就**一次把同类能力补齐（能拿到的都拿）**，然后冻结版本，别每步都改。
-   - 当前冻结版本：**v25**（见 `ModMain.cs` 的加载日志）。
+   - 当前冻结版本：**v27**（见 `ModMain.cs` 的加载日志）。
+   - **教训（2026-12-16，用户批评）**：v23→v27 曾为「学书/装备/改属性/战斗」连续 5 次改 mod，被用户点名批评。用户明确要求：所有能改的数据一次性给出接口，之后**不许再为单个操作改 mod**，并让我把这条记下来自查是否再犯。
+   - **改 mod 前必须过三问（三条全满足才许改，且一次改完）**：
+     ① 现有 `set{path,value}` / `set_attr` / `attrs` / `invoke` / `get` / `find_item` / `add_item` / `remove_item` / `ui_click` / `probe_*` 是否真的做不到（或会崩）？
+     ② 这缺的是**通用能力**，而不是某一个具体操作？
+     ③ 这次能把同类能力一次补齐吗？
+     只要有一问是「否」，就**不许改 mod**，改用 companion 侧组合完成。
+   - 改完部署后立刻用真实数据验证新接口并写入 `docs/api-test-results.md`，然后冻结版本号；之后只允许修「真 bug / 游戏更新失效」，并且同类一并修。
 2. **先读屏再决策（screen-aware）**：只信结构化数据（`state` / `dialogue_state` / `ui_snapshot` / `probe_quests` / `probe_bag` / `scene_snapshot` / `probe_units`…）。
    不凭截图或记忆猜界面；**不用图片识别按钮/坐标来决策**（WGC 截图只作辅助，定位非 Button 元素时才配合 `wgcclick`）。
 3. **点击优先走接口**：`ui_click`（支持 `path` / `text` / `index`）、`ui_click_text`、`dialogue_option`。
@@ -47,9 +54,11 @@
 - 剧情必败战斗（太行山）别重试；「本月时间不足」弹窗点「是」`Window/G:imgBg/G:btn1`。
 - 当前主线：「购买琅琊阁中的功法并进行修炼」0/2 → 点技能格选中 + 点圆圈槽位装配（`goSkillLeftRoot` 武技槽 / `goSkillRightRoot` 绝技槽）；「修炼技能」需下品魂石 propsID=5021413（`find_item` 可搜、`add_item` 可加）。
 
-## 桥接命令（v25）
+## 桥接命令（v27）
 
-`stop / move_to / chat / dialogue_state / dialogue_next / dialogue_option / dialogue_close / use_item{propsID|soleID} / study_book{propsID|soleID} / add_item{propsID,count} / find_item{name} / give_item / add_money / path_check / set_hp / god / enter_build / close_all_ui / probe_units / probe_bag / probe_builds / probe_quests / battle_diag / battle_skill / battle_exit / attack / ui_list / ui_click_text / ui_snapshot / ui_click{uiType,path,text,kind,index} / invoke{targetKind,unitID?,typeName?,prop?,method,args[]} / get{targetKind,path} / scene_snapshot{radius}`
+`stop / move_to / chat / dialogue_state / dialogue_next / dialogue_option / dialogue_close / use_item{propsID|soleID} / study_book{propsID|soleID} / add_item{propsID,count} / remove_item{propsID|soleID,count} / find_item{name} / give_item / add_money / path_check / set_hp / god / set_attr{field,value,unitID?} / attrs{match?,unitID?} / set{targetKind,unitID?,typeName?,prop?,path,value} / enter_build / close_all_ui / probe_units / probe_bag / probe_builds / probe_quests / battle_diag / battle_skill / battle_exit / battle_end{win} / attack / ui_list / ui_click_text / ui_snapshot / ui_click{uiType,path,text,kind,index} / invoke{targetKind,unitID?,typeName?,prop?,method,args[]} / get{targetKind,path} / scene_snapshot{radius}`
+
+- v27 通用改数据：`set{targetKind=player|unit|static|gprop, unitID?, typeName?, prop?, path, value}` 按点路径写任意属性/字段（末尾是 DynInt 时写 baseValue；其余按成员类型转换后赋值）；`set_attr{field,value,unitID?}` 只改一个 DynInt 属性；`attrs{match?,unitID?}` 列出指定单位全部 DynInt 字段（`field/label/base/value`，不会因 `get` 读 DynInt 崩溃）；`remove_item{propsID|soleID,count}` 删物品；`god` 现同时把攻击力设为 999999。
 
 ## 规划与协作
 

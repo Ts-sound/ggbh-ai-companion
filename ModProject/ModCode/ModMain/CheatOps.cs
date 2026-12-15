@@ -180,8 +180,9 @@ namespace MOD_GGBH01
             dyn.hp.baseValue = 999999;
             dyn.hpMax.baseValue = 999999;
             dyn.defense.baseValue = 999999;
+            try { dyn.attack.baseValue = 999999; } catch { }
             Debug.Log("[GGBH01] god stats applied");
-            Tip("无敌属性已应用 (体力/上限/防御 99万)");
+            Tip("无敌属性已应用 (体力/上限/防御/攻击 99万)");
         }
     }
 }
