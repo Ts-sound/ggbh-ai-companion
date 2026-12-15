@@ -42,6 +42,7 @@ companion/
 
 ## 4. 文档规范
 
+- **每完成一个任务（Timeline 子任务）就 `git commit` 并 `git push`**；提交前跑 `uv run pytest -q`，提交信息写清任务与结果。
 - `docs/play-log.md`（新建）：主线游玩逐步日志。每步格式：时间 / 当前状态（场景、坐标、HP、UI 阻挡）/ 动作 / 观察结论。
 - `docs/api-test-results.md`：追加 Round 11–12：v22 通用层（invoke/get/scene_snapshot）能力与边界、主线链路、灵气读取（HUD 灵气 = GridData.anima）与修炼条件调查。
 - `docs/companion-guide.md`：更新状态→动作矩阵（事件 UI 按按钮文字决策、月不足/跳过本月弹窗、剧情必败战斗、找蓝色灵气格修炼）。
