@@ -398,10 +398,16 @@ namespace MOD_GGBH01
                 if (type == "battle_skill") return HandleBattleSkill(id, args);
                 if (type == "attack") return HandleAttack(id, args);
                 if (type == "battle_diag") return HandleBattleDiag(id);
+                if (type == "battle_units") return HandleBattleUnits(id);
+                if (type == "members") return HandleMembers(id, args);
                 if (type == "ui_list") return HandleUiList(id);
                 if (type == "ui_click_text") return HandleUiClickText(id, args);
                 if (type == "ui_snapshot") return HandleUiSnapshot(id);
                 if (type == "ui_click") return HandleUiClick(id, args);
+                if (type == "ui_get") return HandleUiGet(id, args);
+                if (type == "ui_set") return HandleUiSet(id, args);
+                if (type == "ui_members") return HandleUiMembers(id, args);
+                if (type == "ui_invoke") return HandleUiInvoke(id, args);
                 if (type == "invoke") return HandleInvoke(id, args);
                 if (type == "get") return HandleGet(id, args);
                 if (type == "scene_snapshot") return HandleSceneSnapshot(id, args);
@@ -1325,35 +1331,18 @@ namespace MOD_GGBH01
                 return ProbeResult(false, id, "rejected", "bad_request", null);
             try
             {
-                string[] segs = path.Split('.');
-                object cur = target;
-                Type curType = targetType;
-                for (int i = 0; i < segs.Length - 1; i++)
-                {
-                    string seg = segs[i];
-                    object next = null;
-                    bool found = false;
-                    try
-                    {
-                        PropertyInfo pi = curType.GetProperty(seg);
-                        if (pi != null && pi.CanRead) { next = pi.GetValue(cur, null); found = true; }
-                    }
-                    catch { }
-                    if (!found)
-                    {
-                        try
-                        {
-                            FieldInfo fi = curType.GetField(seg);
-                            if (fi != null) { next = fi.GetValue(cur); found = true; }
-                        }
-                        catch { }
-                    }
-                    if (!found) return ProbeResult(false, id, "rejected", "member_not_found:" + seg, null);
-                    if (next == null) return ProbeResult(false, id, "rejected", "null_in_path:" + seg, null);
-                    cur = next;
-                    curType = next.GetType();
-                }
-                string leaf = segs[segs.Length - 1];
+                string perr;
+                List<PathOp> ops = ParsePath(path, out perr);
+                if (perr != null) return ProbeResult(false, id, "rejected", perr, null);
+                if (ops.Count == 0 || ops[ops.Count - 1].Kind != 0)
+                    return ProbeResult(false, id, "rejected", "set_needs_member_leaf", null);
+                string leaf = ops[ops.Count - 1].Name;
+                ops.RemoveAt(ops.Count - 1);
+                object cur; Type curType;
+                if (!ApplyPathOps(target, targetType, ops, out cur, out curType, out perr))
+                    return ProbeResult(false, id, "rejected", perr, null);
+                if (cur == null || curType == null)
+                    return ProbeResult(false, id, "rejected", "null_in_path", null);
                 PropertyInfo lp = curType.GetProperty(leaf);
                 FieldInfo lf = lp == null ? curType.GetField(leaf) : null;
                 if (lp == null && lf == null) return ProbeResult(false, id, "rejected", "member_not_found:" + leaf, null);
@@ -1400,6 +1389,172 @@ namespace MOD_GGBH01
                 return ProbeResult(true, id, "ok", null, data);
             }
             catch (Exception ex) { Debug.LogError("[GGBH01] set error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
+        }
+
+        private static string HandleMembers(string id, Dictionary<string, object> args)
+        {
+            object target; Type targetType; string error;
+            if (!ResolveTarget(args, out target, out targetType, out error))
+                return ProbeResult(false, id, "rejected", error, null);
+            string path = MiniJson.Str(args, "path");
+            if (!string.IsNullOrEmpty(path))
+            {
+                string perr;
+                List<PathOp> ops = ParsePath(path, out perr);
+                if (perr != null) return ProbeResult(false, id, "rejected", perr, null);
+                if (!ApplyPathOps(target, targetType, ops, out target, out targetType, out perr))
+                    return ProbeResult(false, id, "rejected", perr, null);
+            }
+            if (targetType == null) return ProbeResult(false, id, "rejected", "null_type", null);
+            try
+            {
+                StringBuilder sb = new StringBuilder();
+                sb.Append("{\"type\":").Append(MiniJson.Quote(targetType.Name)).Append(",\"properties\":[");
+                bool first = true;
+                foreach (PropertyInfo pi in targetType.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
+                {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    sb.Append("{\"name\":").Append(MiniJson.Quote(pi.Name))
+                      .Append(",\"type\":").Append(MiniJson.Quote(pi.PropertyType.Name))
+                      .Append(",\"canRead\":").Append(pi.CanRead ? "true" : "false")
+                      .Append(",\"canWrite\":").Append(pi.CanWrite ? "true" : "false")
+                      .Append(",\"indexParams\":").Append(pi.GetIndexParameters().Length).Append('}');
+                }
+                sb.Append("],\"fields\":[");
+                first = true;
+                foreach (FieldInfo fi in targetType.GetFields(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
+                {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    sb.Append("{\"name\":").Append(MiniJson.Quote(fi.Name))
+                      .Append(",\"type\":").Append(MiniJson.Quote(fi.FieldType.Name))
+                      .Append(",\"canWrite\":").Append(!(fi.IsInitOnly || fi.IsLiteral) ? "true" : "false").Append('}');
+                }
+                sb.Append("],\"methods\":[");
+                first = true;
+                int mcount = 0;
+                foreach (MethodInfo mi in targetType.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
+                {
+                    if (mi.IsSpecialName) continue;
+                    if (!first) sb.Append(',');
+                    first = false;
+                    sb.Append("{\"name\":").Append(MiniJson.Quote(mi.Name))
+                      .Append(",\"static\":").Append(mi.IsStatic ? "true" : "false")
+                      .Append(",\"ret\":").Append(MiniJson.Quote(mi.ReturnType.Name))
+                      .Append(",\"params\":").Append(MiniJson.Quote(ParamSig(mi.GetParameters()))).Append('}');
+                    mcount++;
+                    if (mcount >= 250) break;
+                }
+                sb.Append("]}");
+                return ProbeResult(true, id, "ok", null, sb.ToString());
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] members error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
+        }
+
+        private static string ParamSig(ParameterInfo[] ps)
+        {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < ps.Length; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(ps[i].ParameterType.Name);
+                sb.Append(' ');
+                sb.Append(ps[i].Name);
+            }
+            return sb.ToString();
+        }
+
+        private static string BattleUnitJson(UnitCtrlBase u, UnitCtrlPlayer player)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("{");
+            try
+            {
+                UnitDataBase d = null;
+                try { d = u.data; } catch { }
+                sb.Append("\"ctrl\":").Append(MiniJson.Quote(u.GetType().Name));
+                sb.Append(",\"isPlayer\":").Append(player != null && u == player ? "true" : "false");
+                bool dead = false;
+                try { dead = u.isDie; } catch { }
+                sb.Append(",\"isDie\":").Append(dead ? "true" : "false");
+                int ut = 0; string utn = "";
+                try { if (d != null) { ut = (int)d.unitType; utn = d.unitType.ToString(); } } catch { }
+                sb.Append(",\"unitType\":").Append(ut).Append(",\"unitTypeName\":").Append(MiniJson.Quote(utn));
+                string nm = "";
+                try { if (d != null) nm = d.name ?? ""; } catch { }
+                sb.Append(",\"name\":").Append(MiniJson.Quote(nm));
+                int hp = 0, hpMax = 0, atk = 0, def = 0;
+                try { if (d != null) hp = d.hp; } catch { }
+                try { if (d != null) hpMax = CheatOps.ReadValue(d.maxHP); } catch { }
+                try { if (d != null) atk = CheatOps.ReadValue(d.attack); } catch { }
+                try { if (d != null) def = CheatOps.ReadValue(d.defense); } catch { }
+                sb.Append(",\"hp\":").Append(hp).Append(",\"hpMax\":").Append(hpMax).Append(",\"attack\":").Append(atk).Append(",\"defense\":").Append(def);
+                float px = 0, py = 0, pz = 0; bool hasPos = false;
+                try { if (u.transform != null) { Vector3 p = u.transform.position; px = p.x; py = p.y; pz = p.z; hasPos = true; } } catch { }
+                if (!hasPos)
+                {
+                    try { if (u.posiRoot != null) { Vector3 p = u.posiRoot.position; px = p.x; py = p.y; pz = p.z; hasPos = true; } } catch { }
+                }
+                sb.Append(",\"hasPos\":").Append(hasPos ? "true" : "false")
+                  .Append(",\"x\":").Append(px.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))
+                  .Append(",\"y\":").Append(py.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture))
+                  .Append(",\"z\":").Append(pz.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+            }
+            catch (Exception ex) { sb.Append("\"error\":").Append(MiniJson.Quote(ex.Message)); }
+            sb.Append("}");
+            return sb.ToString();
+        }
+
+        private static string HandleBattleUnits(string id)
+        {
+            try
+            {
+                SceneBattle sb = FindBattleScene();
+                if (sb == null) return ProbeResult(false, id, "rejected", "no_battle_scene", null);
+                bool isBattle = g.world != null && g.world.battle != null && g.world.battle.isBattle;
+                UnitCtrlPlayer me = null;
+                try { if (sb.battleData != null) me = sb.battleData.playerUnit; } catch { }
+                Il2CppSystem.Collections.Generic.List<UnitCtrlBase> list = null;
+                try { if (sb.unit != null) list = sb.unit.GetAllUnit(true); } catch { }
+                if (list == null) { try { if (sb.unit != null) list = sb.unit.GetAllUnit(false); } catch { } }
+                int n = list != null ? list.Count : 0;
+                int alive = 0, enemies = 0;
+                StringBuilder us = new StringBuilder();
+                for (int i = 0; i < n; i++)
+                {
+                    UnitCtrlBase u = list[i];
+                    if (u == null) continue;
+                    bool dead = false; int ut = 0;
+                    try { dead = u.isDie; } catch { }
+                    try { if (u.data != null) ut = (int)u.data.unitType; } catch { }
+                    if (!dead) alive++;
+                    if (!dead && ut != 1 && ut != 2) enemies++;
+                    if (us.Length > 0) us.Append(',');
+                    us.Append(BattleUnitJson(u, me));
+                }
+                StringBuilder sb2 = new StringBuilder();
+                sb2.Append("{\"isBattle\":").Append(isBattle ? "true" : "false");
+                sb2.Append(",\"unitCount\":").Append(n).Append(",\"aliveCount\":").Append(alive).Append(",\"enemyAliveCount\":").Append(enemies);
+                sb2.Append(",\"units\":[").Append(us).Append("]");
+                try
+                {
+                    BattleDataMgr bd = sb.battleData;
+                    if (bd != null)
+                    {
+                        sb2.Append(",\"stats\":{\"battleTime\":").Append(bd.battleTime.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))
+                           .Append(",\"playerAttackValue\":").Append(bd.playerAttackValue)
+                           .Append(",\"playerHitCount\":").Append(bd.playerHitCount)
+                           .Append(",\"intoRoomCount\":").Append(bd.intoRoomCount)
+                           .Append(",\"roomStayTime\":").Append(bd.roomStayTime.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))
+                           .Append("}");
+                    }
+                }
+                catch { }
+                sb2.Append("}");
+                return ProbeResult(true, id, "ok", null, sb2.ToString());
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] battle_units error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
         }
 
         private static string HandleRemoveItem(string id, Dictionary<string, object> args)
@@ -2049,6 +2204,7 @@ namespace MOD_GGBH01
         private static object ConvertArg(object raw, Type paramType)
         {
             if (raw == null) return null;
+            if (paramType != null && paramType.IsAssignableFrom(raw.GetType())) return raw;
             if (paramType == typeof(string)) return raw.ToString();
             if (paramType == typeof(bool)) return Convert.ToBoolean(raw);
             if (paramType.IsEnum) return Enum.ToObject(paramType, Convert.ToInt32(raw));
@@ -2075,6 +2231,11 @@ namespace MOD_GGBH01
         private static string DescribeValue(object obj, int depth, System.Collections.Generic.List<object> seen)
         {
             if (obj == null) return "null";
+            if (obj is DynInt)
+            {
+                DynInt di0 = (DynInt)obj;
+                return "{\"__type\":\"DynInt\",\"base\":" + CheatOps.ReadBase(di0) + ",\"value\":" + CheatOps.ReadValue(di0) + "}";
+            }
             if (depth > 3) return "\"(深度限制)\"";
             foreach (object s in seen)
             {
@@ -2231,6 +2392,248 @@ namespace MOD_GGBH01
             }
         }
 
+        private static bool ResolveUiTarget(Dictionary<string, object> args, out object target, out Type targetType, out string err)
+        {
+            err = null; target = null; targetType = null;
+            string uiName = MiniJson.Str(args, "ui");
+            if (string.IsNullOrEmpty(uiName)) uiName = MiniJson.Str(args, "uiType");
+            string textHint = MiniJson.Str(args, "text");
+            if (string.IsNullOrEmpty(uiName) && string.IsNullOrEmpty(textHint)) { err = "bad_ui"; return false; }
+            StringBuilder activeNames = new StringBuilder();
+            foreach (UIBase ui in AllUiBases())
+            {
+                if (ui == null) continue;
+                GameObject go = null; try { go = ui.gameObject; } catch { }
+                bool isActive = false; try { isActive = go != null && go.activeInHierarchy; } catch { }
+                string tn = "?"; try { tn = ui.GetType().Name; } catch { }
+                string un = ""; try { if (ui.uiType != null) un = ui.uiType.uiName ?? ""; } catch { }
+                if (isActive)
+                {
+                    if (activeNames.Length > 0) activeNames.Append('|');
+                    activeNames.Append(tn).Append(':').Append(un);
+                }
+                if (!isActive) continue;
+                bool match = false;
+                if (!string.IsNullOrEmpty(uiName))
+                {
+                    string want = uiName.EndsWith("*") ? uiName.Substring(0, uiName.Length - 1) : uiName;
+                    string bare = want.StartsWith("UI") ? want.Substring(2) : want;
+                    match = tn == uiName || un == uiName
+                         || (want.Length > 0 && (tn.StartsWith(want) || un.StartsWith(want)))
+                         || string.Equals(tn, "UI" + want, StringComparison.OrdinalIgnoreCase)
+                         || string.Equals(un, "UI" + want, StringComparison.OrdinalIgnoreCase)
+                         || string.Equals(tn, bare, StringComparison.OrdinalIgnoreCase)
+                         || string.Equals(un, bare, StringComparison.OrdinalIgnoreCase);
+                }
+                if (!match && !string.IsNullOrEmpty(textHint))
+                {
+                    try { string texts = CollectTexts(go, 40); if (texts.Contains(textHint)) match = true; } catch { }
+                }
+                if (!match) continue;
+                string[] cands = new string[] { uiName, un, "UI" + uiName, "UI" + un };
+                foreach (string cn in cands)
+                {
+                    if (string.IsNullOrEmpty(cn)) continue;
+                    Type rt = ResolveGameType(cn);
+                    if (rt == null) continue;
+                    object casted = TryCastTo(ui, rt);
+                    if (casted != null) { target = casted; targetType = rt; return true; }
+                }
+                target = ui; targetType = ui.GetType();
+                return true;
+            }
+            err = "ui_not_found:" + (uiName ?? "") + (textHint != null ? "/" + textHint : "") + " active=[" + activeNames + "]";
+            return false;
+        }
+
+        private static object TryCastTo(object obj, Type target)
+        {
+            if (obj == null || target == null) return null;
+            try { if (target.IsInstanceOfType(obj)) return obj; } catch { }
+            try
+            {
+                foreach (MethodInfo mi in obj.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance))
+                {
+                    if (mi.Name != "TryCast" || !mi.IsGenericMethodDefinition) continue;
+                    if (mi.GetParameters().Length != 0) continue;
+                    try
+                    {
+                        MethodInfo g = mi.MakeGenericMethod(target);
+                        return g.Invoke(obj, null);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static bool ResolveRefArg(object raw, out object value, out string err)
+        {
+            value = raw; err = null;
+            var d = raw as Dictionary<string, object>;
+            if (d == null || !d.ContainsKey("__ref")) return true;
+            var rd = d["__ref"] as Dictionary<string, object>;
+            if (rd == null) { err = "bad_ref"; return false; }
+            object t; Type tt;
+            if (!ResolveTarget(rd, out t, out tt, out err)) return false;
+            string path = MiniJson.Str(rd, "path");
+            if (!string.IsNullOrEmpty(path))
+            {
+                List<PathOp> ops = ParsePath(path, out err);
+                if (err != null) return false;
+                if (!ApplyPathOps(t, tt, ops, out t, out tt, out err)) return false;
+            }
+            value = t;
+            return true;
+        }
+
+        private static bool ResolveRefList(List<object> rawArgs, out List<object> resolved, out string err)
+        {
+            err = null;
+            resolved = new List<object>();
+            if (rawArgs == null) return true;
+            foreach (object raw in rawArgs)
+            {
+                object v;
+                if (!ResolveRefArg(raw, out v, out err)) { err = "arg_ref:" + err; return false; }
+                resolved.Add(v);
+            }
+            return true;
+        }
+
+        private static string HandleUiGet(string id, Dictionary<string, object> args)
+        {
+            object target; Type targetType; string err;
+            if (!ResolveUiTarget(args, out target, out targetType, out err))
+                return ProbeResult(false, id, "rejected", err, null);
+            string path = MiniJson.Str(args, "path");
+            if (string.IsNullOrEmpty(path)) return ProbeResult(false, id, "rejected", "bad_request", null);
+            List<PathOp> ops = ParsePath(path, out err);
+            if (err != null) return ProbeResult(false, id, "rejected", err, null);
+            object cur; Type curType;
+            if (!ApplyPathOps(target, targetType, ops, out cur, out curType, out err))
+                return ProbeResult(false, id, "rejected", err, null);
+            string data = "{\"ui\":" + MiniJson.Quote(targetType.Name) + ",\"path\":" + MiniJson.Quote(path) + ",\"type\":" + MiniJson.Quote(curType != null ? curType.Name : "null") + ",\"value\":" + DescribeValue(cur, 0) + "}";
+            return ProbeResult(true, id, "ok", null, data);
+        }
+
+        private static string HandleUiSet(string id, Dictionary<string, object> args)
+        {
+            object target; Type targetType; string err;
+            if (!ResolveUiTarget(args, out target, out targetType, out err))
+                return ProbeResult(false, id, "rejected", err, null);
+            string path = MiniJson.Str(args, "path");
+            object rawValue;
+            bool hasValue = args.TryGetValue("value", out rawValue);
+            if (string.IsNullOrEmpty(path) || !hasValue) return ProbeResult(false, id, "rejected", "bad_request", null);
+            try
+            {
+                List<PathOp> ops = ParsePath(path, out err);
+                if (err != null) return ProbeResult(false, id, "rejected", err, null);
+                if (ops.Count == 0 || ops[ops.Count - 1].Kind != 0)
+                    return ProbeResult(false, id, "rejected", "set_needs_member_leaf", null);
+                string leaf = ops[ops.Count - 1].Name;
+                ops.RemoveAt(ops.Count - 1);
+                object cur; Type curType;
+                if (!ApplyPathOps(target, targetType, ops, out cur, out curType, out err))
+                    return ProbeResult(false, id, "rejected", err, null);
+                if (cur == null || curType == null) return ProbeResult(false, id, "rejected", "null_in_path", null);
+                PropertyInfo lp = curType.GetProperty(leaf);
+                FieldInfo lf = lp == null ? curType.GetField(leaf) : null;
+                if (lp == null && lf == null) return ProbeResult(false, id, "rejected", "member_not_found:" + leaf, null);
+                Type memberType = lp != null ? lp.PropertyType : lf.FieldType;
+                object conv;
+                try { conv = ConvertArg(rawValue, memberType); }
+                catch (Exception cex) { return ProbeResult(false, id, "rejected", "bad_value_type:" + memberType.Name + ":" + cex.Message, null); }
+                try
+                {
+                    if (lp != null) { if (!lp.CanWrite) return ProbeResult(false, id, "rejected", "read_only:" + leaf, null); lp.SetValue(cur, conv, null); }
+                    else { if (lf.IsInitOnly || lf.IsLiteral) return ProbeResult(false, id, "rejected", "read_only:" + leaf, null); lf.SetValue(cur, conv); }
+                }
+                catch (Exception sex)
+                {
+                    Exception inner = sex.InnerException != null ? sex.InnerException : sex;
+                    return ProbeResult(false, id, "rejected", "set_failed:" + inner.Message, null);
+                }
+                string data = "{\"ui\":" + MiniJson.Quote(targetType.Name) + ",\"path\":" + MiniJson.Quote(path) + ",\"after\":" + DescribeValue(conv, 0) + "}";
+                return ProbeResult(true, id, "ok", null, data);
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] ui_set error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
+        }
+
+        private static string HandleUiMembers(string id, Dictionary<string, object> args)
+        {
+            object target; Type targetType; string err;
+            if (!ResolveUiTarget(args, out target, out targetType, out err))
+                return ProbeResult(false, id, "rejected", err, null);
+            string path = MiniJson.Str(args, "path");
+            if (!string.IsNullOrEmpty(path))
+            {
+                List<PathOp> ops = ParsePath(path, out err);
+                if (err != null) return ProbeResult(false, id, "rejected", err, null);
+                if (!ApplyPathOps(target, targetType, ops, out target, out targetType, out err))
+                    return ProbeResult(false, id, "rejected", err, null);
+            }
+            if (targetType == null) return ProbeResult(false, id, "rejected", "null_type", null);
+            StringBuilder sb = new StringBuilder();
+            sb.Append("{\"uiType\":").Append(MiniJson.Quote(targetType.Name)).Append(",\"properties\":[");
+            bool first = true;
+            foreach (PropertyInfo pi in targetType.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
+            {
+                if (!first) sb.Append(','); first = false;
+                sb.Append("{\"name\":").Append(MiniJson.Quote(pi.Name)).Append(",\"type\":").Append(MiniJson.Quote(pi.PropertyType.Name))
+                  .Append(",\"canRead\":").Append(pi.CanRead ? "true" : "false").Append(",\"canWrite\":").Append(pi.CanWrite ? "true" : "false").Append('}');
+            }
+            sb.Append("],\"fields\":[");
+            first = true;
+            foreach (FieldInfo fi in targetType.GetFields(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
+            {
+                if (!first) sb.Append(','); first = false;
+                sb.Append("{\"name\":").Append(MiniJson.Quote(fi.Name)).Append(",\"type\":").Append(MiniJson.Quote(fi.FieldType.Name)).Append('}');
+            }
+            sb.Append("],\"methods\":[");
+            first = true; int mc = 0;
+            foreach (MethodInfo mi in targetType.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
+            {
+                if (mi.IsSpecialName) continue;
+                if (!first) sb.Append(','); first = false;
+                sb.Append("{\"name\":").Append(MiniJson.Quote(mi.Name)).Append(",\"static\":").Append(mi.IsStatic ? "true" : "false")
+                  .Append(",\"ret\":").Append(MiniJson.Quote(mi.ReturnType.Name)).Append(",\"params\":").Append(MiniJson.Quote(ParamSig(mi.GetParameters()))).Append('}');
+                mc++; if (mc >= 300) break;
+            }
+            sb.Append("]}");
+            return ProbeResult(true, id, "ok", null, sb.ToString());
+        }
+
+        private static string HandleUiInvoke(string id, Dictionary<string, object> args)
+        {
+            object target; Type targetType; string err;
+            if (!ResolveUiTarget(args, out target, out targetType, out err))
+                return ProbeResult(false, id, "rejected", err, null);
+            string path = MiniJson.Str(args, "path");
+            if (!string.IsNullOrEmpty(path))
+            {
+                List<PathOp> ops = ParsePath(path, out err);
+                if (err != null) return ProbeResult(false, id, "rejected", err, null);
+                if (!ApplyPathOps(target, targetType, ops, out target, out targetType, out err))
+                    return ProbeResult(false, id, "rejected", err, null);
+            }
+            string method = MiniJson.Str(args, "method");
+            if (string.IsNullOrEmpty(method)) return ProbeResult(false, id, "rejected", "bad_request", null);
+            var rawArgs = new List<object>();
+            object rawObj;
+            if (args.TryGetValue("args", out rawObj) && rawObj is List<object>) rawArgs = (List<object>)rawObj;
+            List<object> resolved;
+            if (!ResolveRefList(rawArgs, out resolved, out err))
+                return ProbeResult(false, id, "rejected", err, null);
+            object result; Type rt;
+            if (!InvokeMethod(target, targetType, method, resolved, out result, out rt, out err))
+                return ProbeResult(false, id, "rejected", "invoke_failed", "{\"error\":" + MiniJson.Quote(err ?? "method_not_found") + "}");
+            string data = "{\"ui\":" + MiniJson.Quote(targetType.Name) + ",\"method\":" + MiniJson.Quote(method) + ",\"result\":" + DescribeValue(result, 0) + "}";
+            return ProbeResult(true, id, "ok", null, data);
+        }
+
         private static string HandleInvoke(string id, Dictionary<string, object> args)
         {
             string method = MiniJson.Str(args, "method");
@@ -2239,37 +2642,28 @@ namespace MOD_GGBH01
             string error;
             if (!ResolveTarget(args, out target, out targetType, out error))
                 return ProbeResult(false, id, "rejected", error, null);
+            string path = MiniJson.Str(args, "path");
+            if (!string.IsNullOrEmpty(path))
+            {
+                string perr;
+                List<PathOp> ops = ParsePath(path, out perr);
+                if (perr != null) return ProbeResult(false, id, "rejected", perr, null);
+                if (!ApplyPathOps(target, targetType, ops, out target, out targetType, out perr))
+                    return ProbeResult(false, id, "rejected", perr, null);
+            }
             if (string.IsNullOrEmpty(method)) return ProbeResult(false, id, "rejected", "bad_request", null);
             var rawArgs = new List<object>();
             object rawObj;
             if (args.TryGetValue("args", out rawObj) && rawObj is List<object>) rawArgs = (List<object>)rawObj;
-            Exception lastEx = null;
-            try
-            {
-                foreach (var mi in targetType.GetMethods())
-                {
-                    if (mi.Name != method) continue;
-                    var ps = mi.GetParameters();
-                    if (ps.Length != rawArgs.Count) continue;
-                    if (target == null && !mi.IsStatic) continue;
-                    if (target != null && mi.IsStatic) continue;
-                    object[] conv = new object[ps.Length];
-                    bool okConv = true;
-                    for (int i = 0; i < ps.Length; i++)
-                    {
-                        try { conv[i] = ConvertArg(rawArgs[i], ps[i].ParameterType); }
-                        catch { okConv = false; break; }
-                    }
-                    if (!okConv) continue;
-                    object result = mi.Invoke(target, conv);
-                    string data = "{\"method\":" + MiniJson.Quote(method) + ",\"result\":" + DescribeValue(result, 0) + "}";
-                    Debug.Log("[GGBH01] invoke " + targetType.Name + "." + method + " ok");
-                    return ProbeResult(true, id, "ok", null, data);
-                }
-            }
-            catch (Exception ex) { lastEx = ex; }
-            string em = lastEx != null ? lastEx.Message : "method_not_found";
-            return ProbeResult(false, id, "rejected", "invoke_failed", "{\"error\":" + MiniJson.Quote(em) + "}");
+            List<object> resolvedArgs; string rerr;
+            if (!ResolveRefList(rawArgs, out resolvedArgs, out rerr))
+                return ProbeResult(false, id, "rejected", rerr, null);
+            object result; Type resultType; string ierr;
+            if (!InvokeMethod(target, targetType, method, resolvedArgs, out result, out resultType, out ierr))
+                return ProbeResult(false, id, "rejected", "invoke_failed", "{\"error\":" + MiniJson.Quote(ierr ?? "method_not_found") + "}");
+            string data = "{\"method\":" + MiniJson.Quote(method) + ",\"result\":" + DescribeValue(result, 0) + "}";
+            Debug.Log("[GGBH01] invoke " + (targetType != null ? targetType.Name : "?") + "." + method + " ok");
+            return ProbeResult(true, id, "ok", null, data);
         }
 
         private static string HandleGet(string id, Dictionary<string, object> args)
@@ -2281,34 +2675,240 @@ namespace MOD_GGBH01
             if (!ResolveTarget(args, out target, out targetType, out error))
                 return ProbeResult(false, id, "rejected", error, null);
             if (string.IsNullOrEmpty(path)) return ProbeResult(false, id, "rejected", "bad_request", null);
-            object cur = target;
-            Type curType = targetType;
-            foreach (string seg in path.Split('.'))
+            string perr;
+            List<PathOp> ops = ParsePath(path, out perr);
+            if (perr != null) return ProbeResult(false, id, "rejected", perr, null);
+            object cur; Type curType;
+            if (!ApplyPathOps(target, targetType, ops, out cur, out curType, out perr))
+                return ProbeResult(false, id, "rejected", perr, null);
+            string data = "{\"path\":" + MiniJson.Quote(path) + ",\"type\":" + MiniJson.Quote(curType != null ? curType.Name : "null") + ",\"value\":" + DescribeValue(cur, 0) + "}";
+            return ProbeResult(true, id, "ok", null, data);
+        }
+
+        // ---------- v28：通用路径（支持 .成员 / [索引] / 方法(字面量参数)） ----------
+        private sealed class PathOp
+        {
+            public int Kind;          // 0=成员, 1=索引, 2=方法调用
+            public string Name;
+            public List<object> Args;
+        }
+
+        private static List<object> ParseArgList(string s)
+        {
+            var list = new List<object>();
+            s = (s ?? "").Trim();
+            if (s.Length == 0) return list;
+            var parts = new List<string>();
+            var cur = new StringBuilder();
+            bool inStr = false; char quote = '\0'; int depth = 0;
+            for (int i = 0; i < s.Length; i++)
             {
-                if (cur == null || curType == null) return ProbeResult(false, id, "rejected", "null_in_path:" + seg, null);
-                object next = null;
-                bool found = false;
-                try
+                char c = s[i];
+                if (inStr) { cur.Append(c); if (c == quote) inStr = false; continue; }
+                if (c == '"' || c == '\'') { inStr = true; quote = c; cur.Append(c); continue; }
+                if (c == '(' || c == '[' || c == '{') depth++;
+                if (c == ')' || c == ']' || c == '}') depth--;
+                if (c == ',' && depth == 0) { parts.Add(cur.ToString()); cur.Length = 0; continue; }
+                cur.Append(c);
+            }
+            if (cur.Length > 0) parts.Add(cur.ToString());
+            foreach (string raw in parts)
+            {
+                string t = raw.Trim();
+                if (t.Length == 0) continue;
+                if (t == "null") { list.Add(null); continue; }
+                if (t == "true") { list.Add(true); continue; }
+                if (t == "false") { list.Add(false); continue; }
+                if ((t.StartsWith("\"") && t.EndsWith("\"")) || (t.StartsWith("'") && t.EndsWith("'")))
                 {
-                    var pi = curType.GetProperty(seg);
-                    if (pi != null && pi.CanRead) { next = pi.GetValue(cur, null); found = true; }
+                    list.Add(t.Substring(1, t.Length - 2));
+                    continue;
                 }
-                catch { }
-                if (!found)
+                long lv;
+                if (long.TryParse(t, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out lv)) { list.Add(lv); continue; }
+                double dv;
+                if (double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out dv)) { list.Add(dv); continue; }
+                list.Add(t);
+            }
+            return list;
+        }
+
+        private static int FindClose(string s, int start, char open, char close)
+        {
+            int depth = 0; bool inStr = false; char q = '\0';
+            for (int i = start; i < s.Length; i++)
+            {
+                char c = s[i];
+                if (inStr) { if (c == q) inStr = false; continue; }
+                if (c == '"' || c == '\'') { inStr = true; q = c; continue; }
+                if (c == open) depth++;
+                else if (c == close) { depth--; if (depth == 0) return i; }
+            }
+            return -1;
+        }
+
+        private static List<PathOp> ParsePath(string path, out string err)
+        {
+            err = null;
+            var ops = new List<PathOp>();
+            if (string.IsNullOrEmpty(path)) { err = "empty_path"; return ops; }
+            int i = 0, n = path.Length;
+            while (i < n)
+            {
+                char c = path[i];
+                if (c == '.') { i++; continue; }
+                if (c == '[')
                 {
+                    int end = FindClose(path, i, '[', ']');
+                    if (end < 0) { err = "bad_index"; return ops; }
+                    PathOp op = new PathOp(); op.Kind = 1; op.Args = ParseArgList(path.Substring(i + 1, end - i - 1));
+                    ops.Add(op); i = end + 1; continue;
+                }
+                if (c == '(')
+                {
+                    int end = FindClose(path, i, '(', ')');
+                    if (end < 0) { err = "bad_call"; return ops; }
+                    if (ops.Count == 0 || ops[ops.Count - 1].Kind != 0) { err = "bad_call"; return ops; }
+                    PathOp call = new PathOp(); call.Kind = 2; call.Name = ops[ops.Count - 1].Name; call.Args = ParseArgList(path.Substring(i + 1, end - i - 1));
+                    ops.RemoveAt(ops.Count - 1); ops.Add(call);
+                    i = end + 1; continue;
+                }
+                int st = i;
+                while (i < n && (char.IsLetterOrDigit(path[i]) || path[i] == '_')) i++;
+                if (i == st) { err = "bad_path_at:" + i; return ops; }
+                PathOp m = new PathOp(); m.Kind = 0; m.Name = path.Substring(st, i - st);
+                ops.Add(m);
+            }
+            return ops;
+        }
+
+        private static bool TryConvertArgs(List<object> rawArgs, ParameterInfo[] ps, out object[] conv)
+        {
+            conv = new object[ps.Length];
+            for (int i = 0; i < ps.Length; i++)
+            {
+                object v;
+                if (i < rawArgs.Count) v = rawArgs[i];
+                else
+                {
+                    try { v = ps[i].DefaultValue; } catch { conv = null; return false; }
+                    if (v == null && !ps[i].ParameterType.IsValueType && !ps[i].HasDefaultValue) { conv = null; return false; }
+                    if (v is DBNull || v is System.Reflection.Missing) { conv = null; return false; }
+                    if (!ps[i].HasDefaultValue && v == null) { conv = null; return false; }
+                }
+                try { conv[i] = ConvertArg(v, ps[i].ParameterType); }
+                catch { conv = null; return false; }
+            }
+            return true;
+        }
+
+        private static bool InvokeMethod(object target, Type targetType, string name, List<object> rawArgs, out object result, out Type resultType, out string err)
+        {
+            result = null; resultType = null; err = null;
+            if (targetType == null) { err = "null_type"; return false; }
+            if (rawArgs == null) rawArgs = new List<object>();
+            string lastEx = null;
+            try
+            {
+                MethodInfo[] methods = targetType.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static);
+                foreach (MethodInfo mi in methods)
+                {
+                    if (mi.Name != name) continue;
+                    if (target == null && !mi.IsStatic) continue;
+                    if (target != null && mi.IsStatic) continue;
+                    ParameterInfo[] ps = mi.GetParameters();
+                    if (rawArgs.Count > ps.Length) continue;
+                    object[] conv;
+                    if (!TryConvertArgs(rawArgs, ps, out conv)) continue;
                     try
                     {
-                        var fi = curType.GetField(seg);
-                        if (fi != null) { next = fi.GetValue(cur); found = true; }
+                        object r = mi.Invoke(target, conv);
+                        result = r; resultType = r != null ? r.GetType() : mi.ReturnType;
+                        return true;
+                    }
+                    catch (Exception ex) { lastEx = ex.InnerException != null ? ex.InnerException.Message : ex.Message; }
+                }
+            }
+            catch (Exception ex) { lastEx = ex.Message; }
+            err = lastEx != null ? "invoke_exception:" + lastEx : "method_not_found:" + name;
+            return false;
+        }
+
+        private static object GetIndexed(object cur, Type curType, List<object> args, out Type outType)
+        {
+            outType = null;
+            if (cur == null || curType == null) return null;
+            if (args == null) args = new List<object>();
+            try
+            {
+                foreach (PropertyInfo pi in curType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+                {
+                    if (!pi.CanRead) continue;
+                    ParameterInfo[] ps = pi.GetIndexParameters();
+                    if (ps.Length != args.Count || ps.Length == 0) continue;
+                    object[] conv;
+                    if (!TryConvertArgs(args, ps, out conv)) continue;
+                    try
+                    {
+                        object v = pi.GetValue(cur, conv);
+                        outType = v != null ? v.GetType() : ps[ps.Length - 1].ParameterType;
+                        return v;
                     }
                     catch { }
                 }
-                if (!found) return ProbeResult(false, id, "rejected", "member_not_found:" + seg, null);
-                cur = next;
-                curType = cur != null ? cur.GetType() : null;
             }
-            string data = "{\"path\":" + MiniJson.Quote(path) + ",\"value\":" + DescribeValue(cur, 0) + "}";
-            return ProbeResult(true, id, "ok", null, data);
+            catch { }
+            return null;
+        }
+
+        private static bool ApplyPathOps(object start, Type startType, List<PathOp> ops, out object result, out Type resultType, out string err)
+        {
+            result = start; resultType = startType; err = null;
+            object cur = start; Type curType = startType;
+            foreach (PathOp op in ops)
+            {
+                if (cur == null || curType == null) { err = "null_in_path"; return false; }
+                try
+                {
+                    if (op.Kind == 0)
+                    {
+                        object next = null; bool found = false;
+                        try
+                        {
+                            PropertyInfo pi = curType.GetProperty(op.Name);
+                            if (pi != null && pi.CanRead && pi.GetIndexParameters().Length == 0) { next = pi.GetValue(cur, null); found = true; }
+                        }
+                        catch { }
+                        if (!found)
+                        {
+                            try
+                            {
+                                FieldInfo fi = curType.GetField(op.Name);
+                                if (fi != null) { next = fi.GetValue(cur); found = true; }
+                            }
+                            catch { }
+                        }
+                        if (!found) { err = "member_not_found:" + op.Name; return false; }
+                        cur = next; curType = next != null ? next.GetType() : null;
+                    }
+                    else if (op.Kind == 1)
+                    {
+                        Type nt;
+                        object v = GetIndexed(cur, curType, op.Args, out nt);
+                        if (v == null && nt == null) { err = "index_failed"; return false; }
+                        cur = v; curType = nt;
+                    }
+                    else
+                    {
+                        object r; Type rt; string me;
+                        if (!InvokeMethod(cur, curType, op.Name, op.Args, out r, out rt, out me)) { err = me; return false; }
+                        cur = r; curType = rt;
+                    }
+                }
+                catch (Exception ex) { err = "path_error:" + (ex.InnerException != null ? ex.InnerException.Message : ex.Message); return false; }
+            }
+            result = cur; resultType = curType;
+            return true;
         }
 
         private static void FindTrackedTasks(out TaskBase curTask, out TaskBase pathTask)

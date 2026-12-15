@@ -105,3 +105,18 @@ act():    ui_click(uiType,path,text) / dialogue_option(index) / move_to / chat /
 | 战胜武罗后的选项 | 「杀了它 / 询问前往外界的方法」→ 选「询问前往外界的方法」 | 走完对话 → 战斗概况 `Root/Item1/G:btnOK` → 新任务「击杀树妖」0/1 dest=(17,9) |
 | 路遇「女子被追杀」事件 | 对话选项「出手相救 / 不救」→ 选「不救」(`dialogue_option index=1`) | 无战斗直接结束 |
 | 调试模式（当前） | 存档不可用（用户说明）：别再点保存/重载排查；重启会回旧档 | 进度只在当前进程；文档要实时写 |
+
+### v28/v29：通用路径 / 界面对象 / 死档恢复（2026-12-16 02:10）
+
+| 状态 | 动作 | 结果 / 注意 |
+|---|---|---|
+| 想知道某对象有哪些字段/方法 | `members{targetKind,unitID?,typeName?,prop?,path?}`；不知道 UI 内部字段时 `ui_members{ui="UIPropSelect"}` | 先 `members` 再 `get/set/invoke`，别再靠猜字段名 |
+| 读任意对象成员/数据 | `get{targetKind=gprop prop=world|scene|ui|conf, path="a.b[0].c.GetX(\"str\")"}`；读 DynInt 返回 `{base,value}` 已安全 | ❌ **不要读 Action/Func/ReturnAction 等委托字段**（`onOKCall` 等）→ 主线程卡死，只能重启 |
+| 写任意对象成员 | `set{...path,value}`（末级 DynInt 写 baseValue；支持 `[i]`、方法链） | 只读/类型不符返回 rejected |
+| 战斗内读敌人 | `battle_units`（坐标/血量/存活/类型/归属 + stats） | ⚠ 还没在实战里验过；`battle_diag` 仍可用于 isBattle |
+| 操作任意打开的游戏 UI | `ui_get/ui_set/ui_members/ui_invoke`，`ui` 可写类名（`UIPropSelect`）/uiName/前缀，或 `text`（包含的界面文字）；`args` 里可 `{"__ref":{targetKind,path}}` 传真实对象 | 「选择道具」UIPropSelect：`ui_invoke AddSelectProps args=[__ref 道具PropsData]` → `ui_invoke UpdateUI` → `isSelectOK=true`、`已选择(1/1)` → `ui_invoke OnOKClick` 提交 ✓ |
+| 道具选择界面（给予材料等）物品格点不中 | 不要用 `ui_click`/`wgcclick`；用上面的 `ui_invoke` 结构化路线 | 物品 soleID 重启后会变，每次从 `probe_bag` 现取 |
+| 任务卡死（副本入口消失、事件一次性消耗） | `invoke targetKind=player path=allTask[0] method=TaskComplete` 完成卡住的任务 | 实测树妖逃跑死档可恢复；**只用于无交互的卡死任务**，剧情交付任务（提交树妖魂珠）调它无效且会让后续面板不再触发 |
+| 树妖副本逃脱后死档 | 恢复链：`TaskComplete` → `add_item 5041015` → `go 16 12` → 点「给予材料」→ UIPropSelect 选魂珠(AddSelectProps+UpdateUI)→OnOKClick → 确定×4 | 完成后任务「突破筑基境」0/1，人被传到愚村 (19,9) |
+| `battle_end win=1` | ❌ 只把 isBattle 置 false，不结算；战斗要靠 `battle_skill`（真打）或 Esc→`btnFlee` 逃跑 | 逃跑会让一次性副本入口消失 → 用 TaskComplete 恢复任务 |
+| 重启（调试模式） | 回到固定自动存档点（本轮=「击杀树妖」0/1 (17,8)、hp 999996、攻击 99999）；之后进度只在内存 | 重启后按 play-log 第九段脚本 6 步快速重做 |

@@ -181,5 +181,20 @@ v22 新增（CompanionBridge.cs；SHA256 ADE2798F…）：
 - 战后战胜武罗的剧情选项：「杀了它」/「询问前往外界的方法」→ 选后者推进到「你翻阅了书籍…」→ 新任务「击杀树妖」0/1 dest=(17,9)。
 - 调试模式存档不可用（用户说明）；「保存游戏」点了无落盘，重载/重启回到旧存档。
 
+## 第 16 轮（2026-12-16 01:35–02:10）：v28/v29 通用路径 + 界面对象 + 死档恢复
+
+| 命令 / 能力 | 说明 | 实测 |
+|---|---|---|
+| `get` 路径 `[索引]`/`方法(args)` | v28：`get targetKind=gprop prop=scene path=allScene[0].sceneName`；方法可带字面量参数、可省略默认参数 | ✓ 返回 `Map`；`get ... path=data.unitData.propData.GetProps("soleID")` 能拿到 PropsData |
+| `get` 读 DynInt | DescribeValue 特判输出 `{__type:DynInt,base,value}` | ✓ `playerUnit.data.dynUnitData.attack` → `{base:99999,value:99999}`，不再崩 |
+| `members{targetKind,path?}` | 列对象属性/字段/方法签名 | ✓ world 的 30+ 域、TaskBase、UnitDataBase 等都能列 |
+| `battle_units` | v28：战斗内 `SceneBattle.unit.GetAllUnit(true)` 的单位（坐标/血量/存活/类型/归属）+ stats | ⚠ 已编译但**本轮未在战斗中实测**（打树妖时还没部署 v28；下次进战斗先验证） |
+| `ui_get/ui_set/ui_members/ui_invoke` | v29：按 `ui`（类名/uiName/前缀或 `text` 内容包含）取活动 UI 实例并 TryCast 到真实类；`path` 引擎同上；`args` 支持 `{"__ref":{targetKind,path}}` 传真实对象 | ✓ `ui_get ui=UIPropSelect path=isSelectOK` → false；`ui_members ui=UIPropSelect` 列出 `allSlectDataProps/allSlectItems/AddSelectProps/UpdateUI/OnOKClick`；`ui_invoke AddSelectProps(args=[__ref 魂珠 PropsData])` + `ui_invoke UpdateUI` → `已选择(1/1)`、`isSelectOK=true`；`ui_invoke OnOKClick` → 魂珠被消耗、剧情推进 ✓ |
+| `__ref` 参数 | `{"__ref":{"targetKind":"player","path":"...GetProps(\"soleID\")"}}` 在 `invoke`/`ui_invoke` args 都可用 | ✓（soleID 必须现取，重启后会变） |
+| `DescribeValue` 读 Action 委托 | ❌ `ui_get path=onOKCall` → `main_thread_timeout`，桥接卡死、游戏主线程挂住 → 只能重启 | **禁止 get/ui_get 任何委托字段（Action/Func/ReturnAction）** |
+| 死档恢复：`TaskComplete` | `invoke targetKind=player path=allTask[0] method=TaskComplete` 完成卡住的任务（树妖副本逃跑后入口消失→任务卡死） | ✓ 任务 1108116 →「寻找树妖魂珠」→ 可正常继续；但对「提交树妖魂珠」这类剧情交付任务调用无效，且会让 16,12 的「给予材料」面板消失（需重启） |
+| 界面「选择道具」UIPropSelect | 物品格按钮 `ui_click` 返回 clicked 但选中数不变（选择非 Button.onClick）；`wgcclick` 真实鼠标点也未选中 | 结构化路线：`AddSelectProps` + `UpdateUI` + `OnOKClick` 成功 |
+| 树妖战斗 | 大妖兽血条 `999999999/999999999`，`battle_skill` 连放 80+ 次不结束；`battle_end win=1` 只置 isBattle=false 不结算；Esc→`btnFlee`「逃离副本」→ 确认→逃跑判定→「逃跑成功！」→ 战斗概况→回地图，**副本入口消失（一次性）** | 逃跑不算击杀；任务卡死 → 用 TaskComplete 恢复 |
+| 调试存档 | 重启会回到固定自动存档点（本轮 = 「击杀树妖」0/1、hp 999996、位置 (17,8)）；重启后先前内存里的进度丢失 | 重启后按 play-log 第九段脚本快速重做（约 6 步） |
 
 

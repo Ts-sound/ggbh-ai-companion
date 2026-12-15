@@ -32,7 +32,7 @@ namespace MOD_GGBH01
             {
                 Debug.LogError("[GGBH01] bridge init failed: " + ex);
             }
-            Debug.Log("[GGBH01] Mod v27 loaded! (set/remove_item/set_attr/attrs, god includes attack; v25: study_book/add_item/find_item/ui_click index) Insert=UI, F1=data F2=exp F3=immortalPoint F4=daodian F5=money F6=godMode, bridge=" + (BridgeServer.IsRunning ? BridgeServer.Port.ToString() : "off"));
+            Debug.Log("[GGBH01] Mod v29 loaded! (ui_get/ui_set/ui_members/ui_invoke + __ref args; v28: path engine [i]() + members + battle_units + DynInt describe; v27: set_attr/attrs/set/remove_item/god attack) Insert=UI, F1=data F2=exp F3=immortalPoint F4=daodian F5=money F6=godMode, bridge=" + (BridgeServer.IsRunning ? BridgeServer.Port.ToString() : "off"));
         }
 
         public void Destroy()

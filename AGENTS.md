@@ -9,7 +9,7 @@
 1. **mod 一次性做全，非必要不改 mod**。
    - 新能力/新玩法优先在 `companion` 侧用已有桥接命令与脚本组合完成（`invoke/get/ui_click/ui_snapshot/probe_*/use_item/give_item/add_item/...`）。
    - 只有当现有接口确实做不到（崩溃 bug、缺数据读口、无法替代的操作）才改 mod；改就**一次把同类能力补齐（能拿到的都拿）**，然后冻结版本，别每步都改。
-   - 当前冻结版本：**v27**（见 `ModMain.cs` 的加载日志）。
+   - 当前冻结版本：**v29**（见 `ModMain.cs` 的加载日志）。
    - **教训（2026-12-16，用户批评）**：v23→v27 曾为「学书/装备/改属性/战斗」连续 5 次改 mod，被用户点名批评。用户明确要求：所有能改的数据一次性给出接口，之后**不许再为单个操作改 mod**，并让我把这条记下来自查是否再犯。
    - **改 mod 前必须过三问（三条全满足才许改，且一次改完）**：
      ① 现有 `set{path,value}` / `set_attr` / `attrs` / `invoke` / `get` / `find_item` / `add_item` / `remove_item` / `ui_click` / `probe_*` 是否真的做不到（或会崩）？
@@ -54,11 +54,18 @@
 - 剧情必败战斗（太行山）别重试；「本月时间不足」弹窗点「是」`Window/G:imgBg/G:btn1`。
 - 当前主线：「购买琅琊阁中的功法并进行修炼」0/2 → 点技能格选中 + 点圆圈槽位装配（`goSkillLeftRoot` 武技槽 / `goSkillRightRoot` 绝技槽）；「修炼技能」需下品魂石 propsID=5021413（`find_item` 可搜、`add_item` 可加）。
 
-## 桥接命令（v27）
+## 桥接命令（v29）
 
-`stop / move_to / chat / dialogue_state / dialogue_next / dialogue_option / dialogue_close / use_item{propsID|soleID} / study_book{propsID|soleID} / add_item{propsID,count} / remove_item{propsID|soleID,count} / find_item{name} / give_item / add_money / path_check / set_hp / god / set_attr{field,value,unitID?} / attrs{match?,unitID?} / set{targetKind,unitID?,typeName?,prop?,path,value} / enter_build / close_all_ui / probe_units / probe_bag / probe_builds / probe_quests / battle_diag / battle_skill / battle_exit / battle_end{win} / attack / ui_list / ui_click_text / ui_snapshot / ui_click{uiType,path,text,kind,index} / invoke{targetKind,unitID?,typeName?,prop?,method,args[]} / get{targetKind,path} / scene_snapshot{radius}`
+`stop / move_to / chat / dialogue_state / dialogue_next / dialogue_option / dialogue_close / use_item{propsID|soleID} / study_book{propsID|soleID} / add_item{propsID,count} / remove_item{propsID|soleID,count} / find_item{name} / give_item / add_money / path_check / set_hp / god / set_attr{field,value,unitID?} / attrs{match?,unitID?} / set{targetKind,unitID?,typeName?,prop?,path,value} / enter_build / close_all_ui / probe_units / probe_bag / probe_builds / probe_quests / battle_diag / battle_units / battle_skill / battle_exit / battle_end{win} / attack / members{targetKind,unitID?,typeName?,prop?,path?} / ui_list / ui_click_text / ui_snapshot / ui_click{uiType,path,text,kind,index} / ui_get{ui,path} / ui_set{ui,path,value} / ui_members{ui,path?} / ui_invoke{ui,path?,method,args[]} / invoke{targetKind,unitID?,typeName?,prop?,path?,method,args[]} / get{targetKind,path} / scene_snapshot{radius}`
+
+- v29 界面结构化读写：`ui` = 活动 UIBase 的类名（如 `UIPropSelect`；支持 `Foo*` 前缀通配）。`ui_members` 列该 UI 实例的属性/字段/方法；`ui_get`/`ui_set` 用 path 引擎读写其数据（如 `ui_get ui=UIPropSelect path=isSelectOK`）；`ui_invoke` 调它的方法；任何 `args` 元素可写成 `{"__ref":{"targetKind":"player","path":"data.unitData.propData.GetProps(\"K76n0Q\")"}}` 传入真实对象（`invoke` 也支持）。例：`ui_invoke ui=UIPropSelect method=AddSelectProps args=[{"__ref":{...}}]` → `ui_invoke ui=UIPropSelect method=OnOKClick`。
 
 - v27 通用改数据：`set{targetKind=player|unit|static|gprop, unitID?, typeName?, prop?, path, value}` 按点路径写任意属性/字段（末尾是 DynInt 时写 baseValue；其余按成员类型转换后赋值）；`set_attr{field,value,unitID?}` 只改一个 DynInt 属性；`attrs{match?,unitID?}` 列出指定单位全部 DynInt 字段（`field/label/base/value`，不会因 `get` 读 DynInt 崩溃）；`remove_item{propsID|soleID,count}` 删物品；`god` 现同时把攻击力设为 999999。
+- v28 场景通用访问（先看 `docs/scene-data-inventory.md` 的「场景→对象→数据→接口」表）：
+  - `get/set/invoke` 的 `path` 支持 `[索引]` 与方法调用（字面量参数，可省略默认参数），例如 `targetKind=gprop prop=scene path=allScene[0].unit.GetAllUnit(true)`、`targetKind=gprop prop=world path=build.GetBuilds()`；`invoke` 新增 `path`（先走到对象再调 `method`）。
+  - `members{targetKind,unitID?,typeName?,prop?,path?}`：列出对象的属性（含可读写、索引参数）/字段/方法签名——**不知道字段名时先用它探**。
+  - `battle_units`：战斗内全部单位（`ctrl/isPlayer/isDie/unitType/name/hp/hpMax/attack/defense/x/y/z`）+ `aliveCount/enemyAliveCount` + `stats{battleTime,playerAttackValue,playerHitCount,intoRoomCount,roomStayTime}`。
+  - `DescribeValue` 对 DynInt 特判输出 `{base,value}`：`get` 读 DynInt 不再崩。
 
 ## 规划与协作
 
