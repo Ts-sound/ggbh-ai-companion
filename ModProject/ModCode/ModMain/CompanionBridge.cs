@@ -387,6 +387,12 @@ namespace MOD_GGBH01
                 if (type == "battle_exit") return HandleBattleExit(id);
                 if (type == "battle_end") return HandleBattleEnd(id, args);
                 if (type == "battle_skill") return HandleBattleSkill(id, args);
+                if (type == "attack") return HandleAttack(id, args);
+                if (type == "battle_diag") return HandleBattleDiag(id);
+                if (type == "ui_list") return HandleUiList(id);
+                if (type == "ui_click_text") return HandleUiClickText(id, args);
+                if (type == "ui_snapshot") return HandleUiSnapshot(id);
+                if (type == "ui_click") return HandleUiClick(id, args);
                 return CommandResult(false, id, "rejected", "unsupported_command", "不支持的命令: " + type);
             }
             catch (Exception ex)
@@ -669,6 +675,42 @@ namespace MOD_GGBH01
                     }
                 }
                 catch { }
+                // 深读:画面现成文本(ptextInfo)+左右名+当前节点配置 + 选项容器内全部 Text(画面按钮文字)
+                try { sb.Append(",\"uiText\":").Append(MiniJson.Quote(dlg.ptextInfo != null ? (dlg.ptextInfo.text ?? "") : "")); } catch { }
+                try { sb.Append(",\"uiLeftName\":").Append(MiniJson.Quote(dlg.textLeftName != null ? (dlg.textLeftName.text ?? "") : "")); } catch { }
+                try { sb.Append(",\"uiRightName\":").Append(MiniJson.Quote(dlg.textRightName != null ? (dlg.textRightName.text ?? "") : "")); } catch { }
+                try
+                {
+                    ConfDramaDialogueItem item = dlg.item;
+                    if (item != null)
+                    {
+                        string processed = "";
+                        try { processed = UIDramaBase.GetDialogueText(item, dlg.dramaData); } catch { }
+                        sb.Append(",\"nodeText\":").Append(MiniJson.Quote(processed ?? ""));
+                        sb.Append(",\"nodeDialogueRaw\":").Append(MiniJson.Quote(item.dialogue ?? ""));
+                        sb.Append(",\"nodeOptionsRaw\":").Append(MiniJson.Quote(item.options ?? ""));
+                        sb.Append(",\"nodeFunction\":").Append(MiniJson.Quote(item.function ?? ""));
+                        sb.Append(",\"nodeNext\":").Append(MiniJson.Quote(item.nextDialogue ?? ""));
+                    }
+                }
+                catch { }
+                sb.Append(",\"visibleTexts\":[");
+                try
+                {
+                    if (dlg.goOptionRoot != null)
+                    {
+                        UnityEngine.UI.Text[] texts = dlg.goOptionRoot.GetComponentsInChildren<UnityEngine.UI.Text>(true);
+                        for (int i = 0; i < texts.Length; i++)
+                        {
+                            if (i > 0) sb.Append(',');
+                            string t = "";
+                            try { t = texts[i].text ?? ""; } catch { }
+                            sb.Append(MiniJson.Quote(t));
+                        }
+                    }
+                }
+                catch { }
+                sb.Append("]");
                 sb.Append(",\"options\":[");
                 try
                 {
@@ -904,7 +946,8 @@ namespace MOD_GGBH01
                 bd.npcUnit = npc;
                 bd.isSelfBattle = true;
                 try { bd.point = npc.data.unitData.GetPoint(); } catch { }
-                g.world.battle.IntoBattle(npc, 0, () => { Debug.Log("[GGBH01] battle init callback"); }, bd);
+                Il2CppSystem.Action initCb = UnhollowerRuntimeLib.DelegateSupport.ConvertDelegate<Il2CppSystem.Action>(new System.Action(() => { Debug.Log("[GGBH01] battle init callback"); }));
+                g.world.battle.IntoBattle(npc, 0, initCb, bd);
                 Debug.Log("[GGBH01] battle_start to=" + unitID);
                 return ProbeResult(true, id, "ok", null, "{\"unitID\":" + MiniJson.Quote(unitID) + "}");
             }
@@ -916,7 +959,8 @@ namespace MOD_GGBH01
             try
             {
                 if (g.world == null || g.world.battle == null) return ProbeResult(false, id, "rejected", "not_in_battle", null);
-                g.world.battle.BattleExit(() => { Debug.Log("[GGBH01] battle exit callback"); });
+                Il2CppSystem.Action exitCb = UnhollowerRuntimeLib.DelegateSupport.ConvertDelegate<Il2CppSystem.Action>(new System.Action(() => { Debug.Log("[GGBH01] battle exit callback"); }));
+                g.world.battle.BattleExit(exitCb);
                 Debug.Log("[GGBH01] battle_exit");
                 return ProbeResult(true, id, "ok", null, "{}");
             }
@@ -941,17 +985,7 @@ namespace MOD_GGBH01
             int? slot = MiniJson.Int(args, "type");
             try
             {
-                SceneBattle sb = null;
-                try
-                {
-                    Il2CppSystem.Collections.Generic.List<SceneBase> scenes = g.scene.allScene;
-                    for (int i = 0; i < scenes.Count; i++)
-                    {
-                        sb = scenes[i].TryCast<SceneBattle>();
-                        if (sb != null) break;
-                    }
-                }
-                catch { }
+                SceneBattle sb = FindBattleScene();
                 if (sb == null || sb.battleData == null || sb.battleData.playerUnit == null || sb.battleData.playerUnit.inputCtrl == null)
                     return ProbeResult(false, id, "rejected", "battle_ctrl_not_found", null);
                 int t = slot.HasValue ? slot.Value : 1;
@@ -962,10 +996,414 @@ namespace MOD_GGBH01
             catch (Exception ex) { Debug.LogError("[GGBH01] battle_skill error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
         }
 
+        private static string HandleAttack(string id, Dictionary<string, object> args)
+        {
+            string unitID = MiniJson.Str(args, "unitID");
+            try
+            {
+                WorldUnitBase player = CheatOps.Player();
+                WorldUnitBase npc = string.IsNullOrEmpty(unitID) ? null : FindUnit(unitID);
+                if (player == null || npc == null) return ProbeResult(false, id, "rejected", "unit_not_found", null);
+                UnitActionRoleAttack act = new UnitActionRoleAttack(player);
+                act.Init(player);
+                act.toUnit = npc;
+                int pre = player.IsCreateAction(act, false);
+                int rc = player.CreateAction(act, true);
+                Debug.Log("[GGBH01] attack to=" + unitID + " IsCreate=" + pre + " CreateAction=" + rc);
+                string data = "{\"isCreate\":" + pre + ",\"createAction\":" + rc + "}";
+                return ProbeResult(rc == 0, id, rc == 0 ? "ok" : "rejected", rc == 0 ? null : "create_action_failed", data);
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] attack error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
+        }
+
+        private static SceneBattle FindBattleScene()
+        {
+            try
+            {
+                Il2CppSystem.Collections.Generic.List<SceneBase> scenes = g.scene.allScene;
+                for (int i = 0; i < scenes.Count; i++)
+                {
+                    SceneBattle sb = scenes[i].TryCast<SceneBattle>();
+                    if (sb != null) return sb;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static string HandleBattleDiag(string id)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("{");
+            try
+            {
+                sb.Append("\"scenes\":[");
+                try
+                {
+                    Il2CppSystem.Collections.Generic.List<SceneBase> scenes = g.scene.allScene;
+                    for (int i = 0; i < scenes.Count; i++)
+                    {
+                        if (i > 0) sb.Append(',');
+                        string nm = "?";
+                        try { nm = scenes[i].sceneName; } catch { }
+                        sb.Append(MiniJson.Quote(nm));
+                    }
+                }
+                catch { }
+                sb.Append("]");
+                SceneBattle sb2 = FindBattleScene();
+                sb.Append(",\"battleSceneFound\":").Append(sb2 != null ? "true" : "false");
+                if (sb2 != null)
+                {
+                    sb.Append(",\"battleDataNull\":").Append(sb2.battleData == null ? "true" : "false");
+                    if (sb2.battleData != null)
+                    {
+                        sb.Append(",\"playerUnitNull\":").Append(sb2.battleData.playerUnit == null ? "true" : "false");
+                        if (sb2.battleData.playerUnit != null)
+                            sb.Append(",\"inputCtrlNull\":").Append(sb2.battleData.playerUnit.inputCtrl == null ? "true" : "false");
+                    }
+                }
+                sb.Append(",\"isBattle\":").Append(g.world != null && g.world.battle != null && g.world.battle.isBattle ? "true" : "false");
+            }
+            catch (Exception ex) { sb.Append("\"error\":").Append(MiniJson.Quote(ex.Message)); }
+            sb.Append("}");
+            return ProbeResult(true, id, "ok", null, sb.ToString());
+        }
+
+        private static System.Collections.Generic.List<UIBase> AllUiBases()
+        {
+            var result = new System.Collections.Generic.List<UIBase>();
+            try
+            {
+                foreach (var kv in g.ui.allUI)
+                {
+                    var list = kv.Value as Il2CppSystem.Collections.Generic.List<UIBase>;
+                    if (list == null) continue;
+                    for (int i = 0; i < list.Count; i++) result.Add(list[i]);
+                }
+            }
+            catch { }
+            return result;
+        }
+
+        private static string CollectTexts(GameObject root, int max)
+        {
+            StringBuilder sb = new StringBuilder();
+            int n = 0;
+            try
+            {
+                UnityEngine.UI.Text[] ts = root.GetComponentsInChildren<UnityEngine.UI.Text>(true);
+                for (int i = 0; i < ts.Length && n < max; i++)
+                {
+                    string t = "";
+                    try { t = ts[i].text ?? ""; } catch { }
+                    if (t.Length == 0) continue;
+                    if (n > 0) sb.Append(',');
+                    sb.Append(MiniJson.Quote(t));
+                    n++;
+                }
+                TMPro.TextMeshProUGUI[] ps = root.GetComponentsInChildren<TMPro.TextMeshProUGUI>(true);
+                for (int i = 0; i < ps.Length && n < max; i++)
+                {
+                    string t = "";
+                    try { t = ps[i].text ?? ""; } catch { }
+                    if (t.Length == 0) continue;
+                    if (n > 0) sb.Append(',');
+                    sb.Append(MiniJson.Quote(t));
+                    n++;
+                }
+            }
+            catch { }
+            return sb.ToString();
+        }
+
+        private static string HandleUiList(string id)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("{\"uis\":[");
+            int count = 0;
+            try
+            {
+                bool first = true;
+                foreach (UIBase ui in AllUiBases())
+                {
+                    if (ui == null) continue;
+                    GameObject go = null;
+                    try { go = ui.gameObject; } catch { }
+                    if (go == null) continue;
+                    bool active = false;
+                    try { active = go.activeInHierarchy; } catch { }
+                    if (!first) sb.Append(',');
+                    first = false;
+                    string tn = "?";
+                    try { tn = ui.GetType().Name; } catch { }
+                    string ut = "?";
+                    try { ut = ui.uiType != null ? ui.uiType.GetType().Name : "?"; } catch { }
+                    sb.Append("{\"type\":").Append(MiniJson.Quote(tn))
+                      .Append(",\"uiType\":").Append(MiniJson.Quote(ut))
+                      .Append(",\"active\":").Append(active ? "true" : "false")
+                      .Append(",\"texts\":[").Append(CollectTexts(go, 8)).Append("]}");
+                    count++;
+                    if (count >= 40) break;
+                }
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] ui_list error: " + ex); }
+            sb.Append("]}");
+            return ProbeResult(true, id, "ok", null, sb.ToString());
+        }
+
+        private static string HandleUiClickText(string id, Dictionary<string, object> args)
+        {
+            string target = MiniJson.Str(args, "text");
+            try
+            {
+                if (string.IsNullOrEmpty(target)) return ProbeResult(false, id, "rejected", "bad_request", null);
+                foreach (UIBase ui in AllUiBases())
+                {
+                    if (ui == null) continue;
+                    GameObject go = null;
+                    try { go = ui.gameObject; } catch { }
+                    if (go == null) continue;
+                    bool active = false;
+                    try { active = go.activeInHierarchy; } catch { }
+                    if (!active) continue;
+                    UnityEngine.UI.Button[] btns = go.GetComponentsInChildren<UnityEngine.UI.Button>(true);
+                    for (int i = 0; i < btns.Length; i++)
+                    {
+                        UnityEngine.UI.Button btn = btns[i];
+                        string found = null;
+                        try
+                        {
+                            UnityEngine.UI.Text[] ts = btn.GetComponentsInChildren<UnityEngine.UI.Text>(true);
+                            for (int j = 0; j < ts.Length; j++)
+                            {
+                                string t = ts[j].text ?? "";
+                                if (t == target || t.Contains(target)) { found = t; break; }
+                            }
+                            if (found == null)
+                            {
+                                TMPro.TextMeshProUGUI[] ps = btn.GetComponentsInChildren<TMPro.TextMeshProUGUI>(true);
+                                for (int j = 0; j < ps.Length; j++)
+                                {
+                                    string t = ps[j].text ?? "";
+                                    if (t == target || t.Contains(target)) { found = t; break; }
+                                }
+                            }
+                        }
+                        catch { }
+                        if (found != null)
+                        {
+                            string tn = "?";
+                            try { tn = ui.GetType().Name; } catch { }
+                            string bn = "?";
+                            try { bn = btn.gameObject.name; } catch { }
+                            btn.onClick.Invoke();
+                            Debug.Log("[GGBH01] ui_click_text '" + target + "' ui=" + tn + " btn=" + bn + " found=" + found);
+                            string data = "{\"clicked\":true,\"uiType\": " + MiniJson.Quote(tn) + ",\"button\": " + MiniJson.Quote(bn) + ",\"matched\": " + MiniJson.Quote(found) + "}";
+                            return ProbeResult(true, id, "ok", null, data);
+                        }
+                    }
+                }
+                Debug.Log("[GGBH01] ui_click_text not found: " + target);
+                return ProbeResult(false, id, "rejected", "button_not_found", null);
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] ui_click_text error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
+        }
+
         private static string HandlePathResult()
         {
             string okStr = pathOk.HasValue ? (pathOk.Value ? "true" : "false") : "null";
             return "{\"ok\":" + okStr + ",\"len\":" + pathLen + "}";
+        }
+
+        // ---- 结构化读屏:枚举活跃 UI 的可交互元素(Button/Toggle/InputField/Slider/Dropdown) ----
+        // 决策方先拿 elements 清单(文字/路径/是否可点),再按清单里的元素发起 ui_click,禁止盲点。
+
+        private static string ElementText(GameObject go)
+        {
+            try
+            {
+                UnityEngine.UI.Text[] ts = go.GetComponentsInChildren<UnityEngine.UI.Text>(true);
+                for (int i = 0; i < ts.Length; i++)
+                {
+                    string t = "";
+                    try { t = ts[i].text ?? ""; } catch { }
+                    if (t.Length > 0) return t;
+                }
+                TMPro.TextMeshProUGUI[] ps = go.GetComponentsInChildren<TMPro.TextMeshProUGUI>(true);
+                for (int i = 0; i < ps.Length; i++)
+                {
+                    string t = "";
+                    try { t = ps[i].text ?? ""; } catch { }
+                    if (t.Length > 0) return t;
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        private static string ElementPath(Transform t, Transform root)
+        {
+            var parts = new System.Collections.Generic.List<string>();
+            Transform cur = t;
+            while (cur != null && cur != root)
+            {
+                parts.Add(cur.name);
+                cur = cur.parent;
+            }
+            parts.Reverse();
+            return string.Join("/", parts.ToArray());
+        }
+
+        private static void AppendElement(StringBuilder sb, ref bool first, string kind, GameObject go, Transform root, string extra)
+        {
+            if (!first) sb.Append(',');
+            first = false;
+            bool active = false;
+            bool interactable = false;
+            try { active = go.activeInHierarchy; } catch { }
+            try
+            {
+                UnityEngine.UI.Selectable sel = go.GetComponent<UnityEngine.UI.Selectable>();
+                if (sel != null) interactable = sel.IsInteractable();
+            }
+            catch { }
+            string path = "?";
+            try { path = ElementPath(go.transform, root); } catch { }
+            string nm = "?";
+            try { nm = go.name; } catch { }
+            sb.Append("{\"kind\":").Append(MiniJson.Quote(kind))
+              .Append(",\"text\":").Append(MiniJson.Quote(ElementText(go)))
+              .Append(",\"name\":").Append(MiniJson.Quote(nm))
+              .Append(",\"path\":").Append(MiniJson.Quote(path))
+              .Append(",\"active\":").Append(active ? "true" : "false")
+              .Append(",\"interactable\":").Append(interactable ? "true" : "false")
+              .Append(",\"extra\":").Append(MiniJson.Quote(extra ?? ""))
+              .Append("}");
+        }
+
+        private static string HandleUiSnapshot(string id)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("{\"uis\":[");
+            int total = 0;
+            try
+            {
+                bool firstUi = true;
+                foreach (UIBase ui in AllUiBases())
+                {
+                    if (ui == null) continue;
+                    GameObject go = null;
+                    try { go = ui.gameObject; } catch { }
+                    if (go == null) continue;
+                    bool active = false;
+                    try { active = go.activeInHierarchy; } catch { }
+                    if (!active) continue;
+                    if (!firstUi) sb.Append(',');
+                    firstUi = false;
+                    string tn = "?";
+                    try { tn = ui.GetType().Name; } catch { }
+                    sb.Append("{\"type\":").Append(MiniJson.Quote(tn))
+                      .Append(",\"texts\":[").Append(CollectTexts(go, 12)).Append("]")
+                      .Append(",\"elements\":[");
+                    bool firstEl = true;
+                    Transform root = null;
+                    try { root = go.transform; } catch { }
+                    UnityEngine.UI.Button[] btns = go.GetComponentsInChildren<UnityEngine.UI.Button>(true);
+                    for (int i = 0; i < btns.Length && total < 300; i++)
+                    {
+                        AppendElement(sb, ref firstEl, "button", btns[i].gameObject, root, "");
+                        total++;
+                    }
+                    UnityEngine.UI.Toggle[] togs = go.GetComponentsInChildren<UnityEngine.UI.Toggle>(true);
+                    for (int i = 0; i < togs.Length && total < 300; i++)
+                    {
+                        string ex = "";
+                        try { ex = togs[i].isOn ? "on" : "off"; } catch { }
+                        AppendElement(sb, ref firstEl, "toggle", togs[i].gameObject, root, ex);
+                        total++;
+                    }
+                    UnityEngine.UI.InputField[] inputs = go.GetComponentsInChildren<UnityEngine.UI.InputField>(true);
+                    for (int i = 0; i < inputs.Length && total < 300; i++)
+                    {
+                        string ex = "";
+                        try { ex = inputs[i].text ?? ""; } catch { }
+                        AppendElement(sb, ref firstEl, "input", inputs[i].gameObject, root, ex);
+                        total++;
+                    }
+                    sb.Append("]}");
+                    if (total >= 300) break;
+                }
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] ui_snapshot error: " + ex); }
+            sb.Append("]}");
+            return ProbeResult(true, id, "ok", null, sb.ToString());
+        }
+
+        private static string HandleUiClick(string id, Dictionary<string, object> args)
+        {
+            string wantType = MiniJson.Str(args, "uiType");
+            string wantPath = MiniJson.Str(args, "path");
+            string wantText = MiniJson.Str(args, "text");
+            string wantKind = MiniJson.Str(args, "kind");
+            try
+            {
+                if (string.IsNullOrEmpty(wantPath) && string.IsNullOrEmpty(wantText))
+                    return ProbeResult(false, id, "rejected", "bad_request", null);
+                foreach (UIBase ui in AllUiBases())
+                {
+                    if (ui == null) continue;
+                    GameObject go = null;
+                    try { go = ui.gameObject; } catch { }
+                    if (go == null) continue;
+                    bool active = false;
+                    try { active = go.activeInHierarchy; } catch { }
+                    if (!active) continue;
+                    string tn = "?";
+                    try { tn = ui.GetType().Name; } catch { }
+                    if (!string.IsNullOrEmpty(wantType) && tn != wantType) continue;
+                    Transform root = go.transform;
+                    UnityEngine.UI.Button[] btns = go.GetComponentsInChildren<UnityEngine.UI.Button>(true);
+                    for (int i = 0; i < btns.Length; i++)
+                    {
+                        if (!string.IsNullOrEmpty(wantKind) && wantKind != "button") break;
+                        UnityEngine.UI.Button btn = btns[i];
+                        string path = "";
+                        try { path = ElementPath(btn.gameObject.transform, root); } catch { }
+                        string txt = ElementText(btn.gameObject);
+                        bool pathHit = string.IsNullOrEmpty(wantPath) || path == wantPath;
+                        bool textHit = string.IsNullOrEmpty(wantText) || txt == wantText || txt.Contains(wantText);
+                        if (!pathHit || !textHit) continue;
+                        bool can = false;
+                        try { can = btn.gameObject.activeInHierarchy && btn.IsInteractable(); } catch { }
+                        if (!can) return ProbeResult(false, id, "rejected", "element_not_interactable", null);
+                        btn.onClick.Invoke();
+                        Debug.Log("[GGBH01] ui_click ui=" + tn + " path=" + path + " text=" + txt);
+                        string data = "{\"clicked\":true,\"uiType\":" + MiniJson.Quote(tn) + ",\"path\":" + MiniJson.Quote(path) + ",\"text\":" + MiniJson.Quote(txt) + "}";
+                        return ProbeResult(true, id, "ok", null, data);
+                    }
+                    UnityEngine.UI.Toggle[] togs = go.GetComponentsInChildren<UnityEngine.UI.Toggle>(true);
+                    for (int i = 0; i < togs.Length; i++)
+                    {
+                        if (!string.IsNullOrEmpty(wantKind) && wantKind != "toggle") break;
+                        UnityEngine.UI.Toggle tog = togs[i];
+                        string path = "";
+                        try { path = ElementPath(tog.gameObject.transform, root); } catch { }
+                        string txt = ElementText(tog.gameObject);
+                        bool pathHit = string.IsNullOrEmpty(wantPath) || path == wantPath;
+                        bool textHit = string.IsNullOrEmpty(wantText) || txt == wantText || txt.Contains(wantText);
+                        if (!pathHit || !textHit) continue;
+                        bool can = false;
+                        try { can = tog.gameObject.activeInHierarchy && tog.IsInteractable(); } catch { }
+                        if (!can) return ProbeResult(false, id, "rejected", "element_not_interactable", null);
+                        try { tog.isOn = !tog.isOn; } catch { }
+                        string data = "{\"clicked\":true,\"uiType\":" + MiniJson.Quote(tn) + ",\"path\":" + MiniJson.Quote(path) + ",\"text\":" + MiniJson.Quote(txt) + "}";
+                        return ProbeResult(true, id, "ok", null, data);
+                    }
+                }
+                return ProbeResult(false, id, "rejected", "element_not_found", null);
+            }
+            catch (Exception ex) { Debug.LogError("[GGBH01] ui_click error: " + ex); return ProbeResult(false, id, "rejected", "internal_error", null); }
         }
     }
 }
