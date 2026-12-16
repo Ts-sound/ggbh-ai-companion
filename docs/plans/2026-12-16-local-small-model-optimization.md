@@ -371,3 +371,11 @@ P0 删除 `companion/tmp_play.py`、`companion/tmp_step.py`（链知识已在 pl
 ## 20 批准记录
 
 2026-12-16：澄清角色=双模式统一层（用户选择）；分节设计呈现后用户回复「y」批准。实现启动需另行授权，按 writing-plans 产出分批实施计划（P0→P1→P2，每批人工审查检查点）。
+
+## 21 修订记录
+
+| 日期 | 修订 | 触发 |
+|---|---|---|
+| 2026-12-16 12:40 | **playbook v2**：删除写死的材料/丹药 ID 表（原 §6.5 pills_best/breakthrough_materials），只保留「规则+教训+流程」；一切需求以游戏界面实际文本为准，ID 由模型用 `search_item` 现场发现 | 用户纠正：不能写死，要像日记/备忘录一样由模型探索记录（冷启动后任务直接是「突破筑基境」而非「击杀树妖」，证明写死流程必然过期） |
+| 2026-12-16 12:44 | **新增本地记忆模块** `companion/memory.py`（entries 备忘录 + log 日记，存 `memory.json` 随仓库提交）：模型用 `remember{key,value}` 记录探索发现，`lookup` 检索，观测时注入 `view.memory`；运行结束自动写日记摘要（游戏重启回存档点后靠日记恢复"玩到哪了"） | 同上 |
+| 2026-12-16 12:47 | **新增界面清单** `docs/ui-inventory.md`：每个界面（MapMain/FateFeature/UpGrade/UpGradeAttr/PropSelect/GetReward/FateFeatureTip/DramaFortuitous/Battle/BattleEnd/PlayerInfo/GameMemu/弹窗/剧情/建筑/技能面板）的实测内容、支持操作与坑 + 界面↔agent 动作映射 | 用户要求：先总结都有什么界面、每个界面有什么、支持什么操作 |

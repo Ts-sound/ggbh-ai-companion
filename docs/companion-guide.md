@@ -1,5 +1,8 @@
 # AI 同伴指导手册：什么状态下能做什么
 
+> 界面级操作手册（每个界面有什么/支持什么操作/坑）另见 [ui-inventory.md](ui-inventory.md)；
+> 本手册是「状态信号 → 允许动作」矩阵。小模型 agent 层见 `companion/companion/{observe,catalog,agent,protocol,memory}.py`。
+
 > 核心原则（用户 2026-12-15 纠正）：**先结构化读屏，再决策动作**。
 > 任何点击前必须先拿到当前界面的结构化清单（`state` + `dialogue_state` + `ui_snapshot`），
 > 只对清单里 `active && interactable` 的元素动手；清单里没有明确可点项就等待或停下截图看，不许盲点、模板点、盲发 `dialogue_next`。
