@@ -1,0 +1,30 @@
+{
+  "version": 2,
+  "grades": {
+    "1": "炼气初期", "2": "炼气中期", "3": "炼气后期",
+    "4": "筑基初期(人道)", "6": "筑基初期(天道)", "7": "筑基中期", "8": "筑基后期",
+    "9": "结晶初期", "10": "金丹初期"
+  },
+  "rules": [
+    "突破方式选最高（天道筑基 > 人道；后续同理）",
+    "丹药品级选最高（一品最优，成功率最高）",
+    "修为只用 AddExp +1000 加值法，不直接改数值",
+    "一切需求以游戏界面实际文本为准：材料/丹药名字从任务 desc 和突破界面 texts 读，ID 用 search_item 查"
+  ],
+  "quest_hints": {
+    "击杀树妖": "调试存档死档任务：用 complete_stuck_quest 推进（allTask[0].TaskComplete，仅此任务允许）。",
+    "提交树妖魂珠": "按任务 desc 确认要交的物品名，search_item 查 ID 后 add_materials；go 到任务目的地；出现「给予材料」面板后 submit_quest_item；再 advance 推进剧情。学会的东西用 remember 记进笔记。",
+    "突破筑基境": "流程：1) add_exp 直到 observe.xiuwei a==b（未知就先加 1000 再看）；2) 游戏提示「请选择一颗X丸」时：search_item name=X丸 记下 ID → use_pill；3) open_upgrade；4) 读 UpGrade 界面 texts 选最高方式（天道）→ select_method；5) 界面文本里读材料需求名，逐个 search_item 查 ID → add_materials，并用 remember 记成笔记（如 key=筑基·材料）；6) 若界面有成功率/丹药槽：search_item 查该丹药系列，选最高品（一品）→ add_materials；7) quick_fill；8) 确认成功率接近 80%；9) do_breakthrough；10) 天劫用 battle_survive 撑倒计时；11) UpGradeAttr 出现后 select_fate（按界面选项自己判断，用 remember 记下选了什么）；12) close_tip。",
+    "突破结晶境": "同筑基流程：修为满 → 游戏提示的X丸（search_item 查 ID → use_pill）→ open_upgrade → 读界面材料/丹药需求（search_item 发现 → add_materials → remember 记笔记）→ 选最高方式 → quick_fill → 确认成功率 → do_breakthrough → battle_survive → select_fate → close_tip。",
+    "突破金丹境": "同筑基/结晶流程：修为满 → 按游戏提示补小境界（search_item 查X丸 ID → use_pill）→ open_upgrade → 读金丹材料需求（search_item 发现 → add_materials → remember）→ 突破丹选最高品 → quick_fill → 确认成功率 → do_breakthrough → battle_survive → select_fate → close_tip。每一步的发现都 remember 进笔记，笔记里已有的直接复用。"
+  },
+  "pitfalls": [
+    "丹药不走选择界面：直接 use_pill（内部 use_item）；PropSelect 对丹药无效",
+    "圆形「突破」按钮不在任何清单：open_upgrade 用修为数字按钮 btnUpLev 替代",
+    "天劫战斗敌人打不死：battle_survive 轮换技能撑倒计时即可",
+    "「本月时间不足」弹窗点「是」（confirm_popup 处理）",
+    "use_item 丹药会真消耗：材料一次加齐再突破",
+    "集气丸≠聚气丸：以 search_item 实查为准",
+    "soleID 每次重启会变：submit_quest_item 内部现查背包"
+  ]
+}
