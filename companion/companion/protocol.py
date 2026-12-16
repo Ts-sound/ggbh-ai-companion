@@ -6,9 +6,10 @@ import json
 import re
 
 
-def system_prompt(goal: str, hint: str, pitfalls: list) -> str:
+def system_prompt(goal: str, hint: str, pitfalls: list, scenes: list = None) -> str:
     pit = "\n".join(f"- {p}" for p in (pitfalls or [])[:6])
     h = f"\n【任务知识】{hint}\n" if hint else ""
+    sc = "\n".join(f"- {k}：{v}" for k, v in (scenes or []))
     return (
         "你在操控《鬼谷八荒》，每一步只做一个动作。\n"
         f"当前目标：{goal}\n"
@@ -17,6 +18,7 @@ def system_prompt(goal: str, hint: str, pitfalls: list) -> str:
         "2. action 必须从【可用动作】里选；args 优先照抄该动作预填的参数，不要编造参数或坐标。\n"
         '3. 目标已达成或没有可用动作时，输出 {"action":"finish","args":{},"reason":"原因"}。\n'
         "4. 游戏状态里的【记忆】是你之前记的备忘录/日记；发现新材料ID、丹药品级、气运选择时用 remember 记录（key 简短、value 明确），已有记忆直接复用，不要重复探索。\n"
+        f"5. 【场景手册】（view.phase 是你当前所在场景；每个场景能做什么见下）\n{sc}\n"
         f"{h}【经验教训】\n{pit}\n"
     )
 

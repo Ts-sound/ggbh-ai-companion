@@ -13,14 +13,47 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from . import agent as agent_mod
+from . import memory as memory_mod
 from .bridge import BridgeClient, BridgePoller
+from .catalog import ui_key
 from .config import CompanionConfig, load_config
 from .llm import LLMClient
+from .observe import BLOCKING_UIS
+from .playbook import load_playbook
 from .session import Session
 
 log = logging.getLogger(__name__)
 
 PROACTIVE_TYPES = {"hp_low", "hp_recovered", "battle_started", "battle_ended", "scene_changed"}
+
+
+def agent_tail(max_steps_shown: int = 12):
+    """读最新一次 agent 运行的审计尾部（事后检查：每步读了什么/输出了什么/结果）。"""
+    try:
+        files = sorted(agent_mod.AUDIT_DIR.glob("run_*.jsonl"), key=lambda p: p.stat().st_mtime)
+        if not files:
+            return None
+        f = files[-1]
+        lines = f.read_text(encoding="utf-8").strip().splitlines()[-40:]
+        goal, steps = None, []
+        for ln in lines:
+            try:
+                rec = json.loads(ln)
+            except Exception:
+                continue
+            if rec.get("type") == "run":
+                goal = rec.get("goal")
+            elif rec.get("type") == "step":
+                r = rec.get("result") or {}
+                steps.append({"t": rec.get("t"), "phase": rec.get("phase"),
+                              "action": r.get("action"), "ok": r.get("ok"), "code": r.get("code"),
+                              "msg": str(r.get("msg") or "")[:60],
+                              "latency_ms": rec.get("latency_ms"),
+                              "reason": str(r.get("reason") or "")[:80]})
+        return {"goal": goal, "steps": steps[-max_steps_shown:], "file": f.name}
+    except Exception:
+        return None
 
 
 def validate_tool_call(name: Any, args: Any, state: dict[str, Any]) -> tuple[str, dict[str, Any], str] | None:
@@ -229,6 +262,7 @@ class CompanionService:
 
 def create_app(cfg: CompanionConfig | None = None, bridge: Any = None, llm: Any = None, start_poller: bool = True) -> FastAPI:
     cfg = cfg or load_config()
+    pb = load_playbook()
     service = CompanionService(cfg, bridge=bridge, llm=llm, start_poller=start_poller)
 
     @asynccontextmanager
@@ -265,6 +299,83 @@ def create_app(cfg: CompanionConfig | None = None, bridge: Any = None, llm: Any 
             "pendingSuggestion": pending.to_dict() if pending else None,
             "messages": service.session.recent(50),
         }
+
+    @app.get("/api/dashboard")
+    async def dashboard():
+        """实时观测面板：任务/角色/界面/背包/记忆/agent 动作流，按结构分类。"""
+        out = {"ok": True, "connected": service.poller.connected,
+               "updated": time.strftime("%H:%M:%S")}
+        st = service.state or {}
+        pl = st.get("player") or {}
+        out["scene"] = st.get("scene")
+        out["player"] = {"x": pl.get("x"), "y": pl.get("y"), "hp": pl.get("hp"),
+                         "hpMax": pl.get("hpMax"), "exp": pl.get("exp"), "dead": pl.get("dead")}
+        out["flags"] = {"inMap": st.get("inMap"), "uiBlocking": st.get("uiBlocking"),
+                        "battleActive": st.get("battleActive")}
+
+        async def fetch(type_, args=None):
+            try:
+                r = await service.bridge.send_command(f"dash-{int(time.time() * 1000)}", type_, args or {})
+                if r.get("ok"):
+                    d = r.get("data")
+                    return d if isinstance(d, dict) else {}
+            except Exception:
+                pass
+            return {}
+
+        quests = (await fetch("probe_quests")).get("quests") or []
+        out["quests"] = quests[:3]
+        bag = await fetch("probe_bag")
+        props = bag.get("allProps") or []
+        items = [{"name": (p.get("name") or ("#%s" % p.get("propsID"))),
+                  "propsID": p.get("propsID"), "count": p.get("count")} for p in props]
+        out["bag"] = {"total": len(items),
+                      "lingshi": next((p.get("count") for p in props if p.get("propsID") == 10001), None),
+                      "items": sorted(items, key=lambda i: -(i["count"] or 0))[:60]}
+
+        snap = (await fetch("ui_snapshot")).get("uis") or []
+        uis, xiuwei, bottleneck = [], None, False
+        for u in snap:
+            if not u.get("active"):
+                continue
+            texts = [str(t)[:40] for t in (u.get("texts") or [])][:14]
+            labels = []
+            for e in (u.get("elements") or []):
+                t = str(e.get("text") or "").replace(" ", "")
+                if e.get("active") and e.get("interactable") and e.get("text") and len(labels) < 10:
+                    labels.append(f"[{e.get('kind')}]{str(e.get('text'))[:14]}")
+                if t.startswith("修为：") or t.startswith("修为:"):
+                    try:
+                        ab = t.replace("修为：", "").replace("修为:", "").split("/")
+                        xiuwei = [int(ab[0]), int(ab[1])]
+                    except Exception:
+                        pass
+            if any("陷入瓶颈" in s for s in texts):
+                bottleneck = True
+            uis.append({"ui": u.get("uiName") or u.get("type") or "?",
+                        "texts": texts, "elements": labels})
+        out["uis"] = uis
+        out["xiuwei"] = xiuwei
+        out["bottleneck"] = bottleneck
+        names = [x["ui"] for x in uis]
+        if st.get("scene") == "Battle" or st.get("battleActive"):
+            out["phase"] = "battle"
+        else:
+            blocking = [n for n in names if ui_key(n).startswith(BLOCKING_UIS)]
+            out["phase"] = ("ui:" + "+".join(blocking[:2])) if blocking else (
+                "ui_block" if st.get("uiBlocking") else "map")
+
+        attrs = (await fetch("attrs", {"match": "grade"})).get("attrs") or []
+        grade_id = next((a.get("value") for a in attrs if "grade" in str(a.get("field") or "").lower()), None)
+        gname = (pb.get("grades") or {}).get(str(grade_id), "")
+        out["grade"] = f"{gname}({grade_id})" if grade_id is not None else None
+
+        try:
+            out["memory"] = memory_mod.digest(max_items=20)
+        except Exception:
+            out["memory"] = {}
+        out["agent"] = agent_tail()
+        return out
 
     @app.post("/api/chat")
     async def chat(request: Request):

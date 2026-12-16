@@ -1,9 +1,56 @@
 {
- "entries": {},
+ "entries": {
+  "修为·在哪读": {
+   "value": "修为：a/b 只在按 J 的逆天改命面板（btnUpLev 按钮文本）；MapMain HUD 不显示修为，只显示「陷入瓶颈」表示已满",
+   "source": "lead 2026-12-16 12:58 实测探测（MapMain 105 条文本里无修为）",
+   "updated": "2026-12-16 13:10:00",
+   "count": 1
+  },
+  "失焦·暂停菜单": {
+   "value": "游戏窗口失焦会自动弹 ESC 菜单 GameMemu → uiBlocking=true → 用 close_ui（内部会切前台按 ESC 关掉）",
+   "source": "lead 2026-12-16 12:36/12:58 两次观测（用户切窗口后菜单自动开）",
+   "updated": "2026-12-16 13:10:00",
+   "count": 1
+  },
+  "突破链·通用流程": {
+   "value": "修为满(陷入瓶颈)→open_upgrade 点修为按钮→提示「请选择一颗X丸」→search_item 查 ID→use_pill→UpGrade 选最高方式→读材料需求 search_item→add_materials→quick_fill→do_breakthrough→天劫 battle_survive→select_fate→close_tip",
+   "source": "play-log 第十/十一段实测（筑基+结晶两次走通）",
+   "updated": "2026-12-16 13:10:00",
+   "count": 1
+  },
+  "炼气中期·瓶颈提示": {
+   "value": "炼气中期修为满时游戏提示用集气丸（search_item 集气丸 查现档 ID；≠聚气丸）；吃了到炼气后期",
+   "source": "play-log 第十一段 02:58 实测",
+   "updated": "2026-12-16 13:10:00",
+   "count": 1
+  },
+  "突破·成功率规则": {
+   "value": "UpGrade 成功率由突破丹品级决定：一品最优（历史实测 六品化晶丹 30% → 一品 80%）",
+   "source": "play-log 第十一段 03:06-03:07 实测",
+   "updated": "2026-12-16 13:10:00",
+   "count": 1
+  },
+  "键盘·前台要求": {
+   "value": "J/ESC 等键盘键只对前台窗口生效；agent 动作内部已自动 focus_game 切前台再按键",
+   "source": "lead 2026-12-16 13:05 实测分析（12:51 首次运行 ui_block 与 12:36 观测）",
+   "updated": "2026-12-16 13:10:00",
+   "count": 1
+  },
+  "教训·2026-12-16盲加修为": {
+   "value": "xiuwei 观测不到时不要盲目 add_exp：先 open_upgrade 读 a/b。本次连加 30 次 exp +3 万（已进入瓶颈，超出部分会累积到后续境界，无破坏但浪费步数）",
+   "source": "agent 运行 12:55-12:57 实录（run_20261216_125503.jsonl）",
+   "updated": "2026-12-16 13:10:00",
+   "count": 1
+  }
+ },
  "log": [
   {
-   "t": "2026-12-16 12:44:03",
-   "text": "g -> finish(1步) 境界:None 任务:击杀树妖"
+   "t": "2026-12-16 12:51:12",
+   "text": "推进主线任务「突破筑基境」：按游戏提示与备忘录探索，修为满→集气丸→天道筑基材料→突破到筑基初期后 finish -> stuck(3步) 境界:炼气中期(2) 任务:突破筑基境"
+  },
+  {
+   "t": "2026-12-16 12:57:32",
+   "text": "推进主线任务「突破筑基境」：按游戏提示与备忘录探索，修为满→集气丸→天道筑基材料→突破到筑基初期后 finish -> max_steps(30步) 境界:炼气中期(2) 任务:突破筑基境（盲加修为 30 次，事后定位为 observe 读不到修为）"
   }
  ]
 }

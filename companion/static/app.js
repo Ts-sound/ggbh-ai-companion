@@ -166,3 +166,116 @@ form.addEventListener("submit", async (e) => {
 renderStatus();
 connectSSE();
 input.focus();
+
+// ---------- 实时观测面板 ----------
+const dcardsEl = document.getElementById("dcards");
+const dupdatedEl = document.getElementById("dupdated");
+
+function card(title, bodyNode) {
+  const c = document.createElement("div");
+  c.className = "dcard";
+  const h = document.createElement("h4");
+  h.textContent = title;
+  c.appendChild(h);
+  c.appendChild(bodyNode);
+  return c;
+}
+
+function kvNode(pairs) {
+  const d = document.createElement("div");
+  d.className = "kv";
+  d.textContent = pairs
+    .filter(([, v]) => v !== null && v !== undefined && v !== "")
+    .map(([k, v]) => `${k}：${v}`).join("\n");
+  return d;
+}
+
+function listNode(items) {
+  const ul = document.createElement("ul");
+  for (const it of items) {
+    const li = document.createElement("li");
+    li.textContent = it;
+    ul.appendChild(li);
+  }
+  return ul;
+}
+
+function renderDashboard(d) {
+  dupdatedEl.textContent = `${d.updated} · ${d.connected ? "已连接" : "未连接"}`;
+  dcardsEl.textContent = "";
+
+  const q = (d.quests || [])[0] || {};
+  const dest = (typeof q.destX === "number" && q.destX >= 0) ? `(${q.destX},${q.destY})` : "";
+  dcardsEl.appendChild(card("任务", kvNode([
+    ["任务", q.confName],
+    ["进度", `${q.curValue ?? "?"}/${q.maxValue ?? "?"}`],
+    ["目的地", dest],
+    ["描述", (q.desc || "").replace(/\n/g, " ").slice(0, 120)],
+  ])));
+
+  const p = d.player || {};
+  const xw = d.xiuwei ? `${d.xiuwei[0]}/${d.xiuwei[1]}` : (d.bottleneck ? "已满（陷入瓶颈）" : "未知（按 J 面板读）");
+  dcardsEl.appendChild(card("角色", kvNode([
+    ["场景", d.scene], ["phase", d.phase], ["境界", d.grade],
+    ["修为", xw], ["HP", `${p.hp ?? "?"}/${p.hpMax ?? "?"}`],
+    ["exp", p.exp], ["位置", `(${p.x ?? "?"},${p.y ?? "?"})`],
+    ["灵石", d.bag && d.bag.lingshi],
+  ])));
+
+  const uiNode = document.createElement("div");
+  for (const u of d.uis || []) {
+    const b = document.createElement("div");
+    b.className = "kv";
+    b.textContent = `▸ ${u.ui}\n  文本：${(u.texts || []).slice(0, 8).join(" | ").slice(0, 180)}\n  元素：${(u.elements || []).slice(0, 8).join(" ")}`;
+    uiNode.appendChild(b);
+  }
+  if (!(d.uis || []).length) uiNode.appendChild(kvNode([["活动界面", "无"]]));
+  dcardsEl.appendChild(card("界面", uiNode));
+
+  const bag = d.bag || { items: [] };
+  const bagNode = document.createElement("div");
+  const grid = document.createElement("div");
+  grid.className = "baggrid";
+  for (const it of (bag.items || []).slice(0, 40)) {
+    const s = document.createElement("span");
+    s.textContent = `${it.name} ×${it.count}`;
+    grid.appendChild(s);
+  }
+  bagNode.appendChild(grid);
+  dcardsEl.appendChild(card(`背包（${bag.total ?? 0} 种）`, bagNode));
+
+  const mem = d.memory || {};
+  const memItems = Object.entries(mem.memo || {}).map(([k, v]) => `${k}：${v}`)
+    .concat((mem.recent || []).map((r) => `日记：${r}`));
+  dcardsEl.appendChild(card("记忆（备忘录+日记）",
+    memItems.length ? listNode(memItems.slice(0, 10)) : kvNode([["内容", "空（模型探索中会自动记录）"]])));
+
+  const ag = d.agent;
+  if (ag) {
+    const wrap = document.createElement("div");
+    const goal = document.createElement("div");
+    goal.className = "kv muted";
+    goal.textContent = `目标：${ag.goal || "?"}`;
+    wrap.appendChild(goal);
+    for (const s of ag.steps || []) {
+      const row = document.createElement("div");
+      row.className = "kv";
+      row.textContent = `${s.t} ${s.ok ? "✔" : "✘"} ${s.action || "?"} ${s.ok ? "" : `${s.code || ""} ${s.msg || ""}`} (${s.latency_ms ?? "?"}ms)`;
+      if (!s.ok) row.style.color = "#f85149";
+      wrap.appendChild(row);
+    }
+    if (!(ag.steps || []).length) wrap.appendChild(kvNode([["动作", "暂无"]]));
+    dcardsEl.appendChild(card("Agent 动作流（审计）", wrap));
+  } else {
+    dcardsEl.appendChild(card("Agent 动作流", kvNode([["状态", "尚未运行（agent_cli.py run）"]])));
+  }
+}
+
+async function pollDashboard() {
+  try {
+    const r = await fetch("/api/dashboard");
+    renderDashboard(await r.json());
+  } catch (e) { /* 下轮重试 */ }
+}
+setInterval(pollDashboard, 2500);
+pollDashboard();

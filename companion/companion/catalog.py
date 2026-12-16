@@ -142,6 +142,48 @@ def upgrade_ui_active(uil: list) -> bool:
     return any(ui_key(n).startswith("UpGrade") for n in active_names_from(uil))
 
 
+def focus_game() -> bool:
+    """把游戏窗口切到前台（键盘 J/ESC 必须前台才生效；失焦时游戏会自动开暂停菜单）。"""
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        kernel32 = ctypes.windll.kernel32
+        found = []
+
+        def cb(hwnd, _):
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            pid = ctypes.c_ulong()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            h = kernel32.OpenProcess(0x1000, False, pid.value)
+            if not h:
+                return True
+            buf = ctypes.create_unicode_buffer(512)
+            sz = ctypes.c_ulong(512)
+            ok2 = kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(sz))
+            kernel32.CloseHandle(h)
+            if ok2 and "guigubahuang" in buf.value.lower():
+                found.append(hwnd)
+            return True
+
+        user32.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(cb), 0)
+        if found:
+            user32.ShowWindow(found[0], 9)
+            user32.keybd_event(0x12, 0, 0, 0)
+            user32.keybd_event(0x12, 0, 2, 0)
+            time.sleep(0.05)
+            user32.SetForegroundWindow(found[0])
+            time.sleep(0.3)
+            return True
+    except Exception:
+        return False
+    return False
+
+
+def game_menu_open(bridge) -> bool:
+    return any("GameMemu" in (n or "") for n in active_ui_names(bridge))
+
+
 # ---------------- 动作基类 ----------------
 class Action:
     name = ""
@@ -159,7 +201,19 @@ class Action:
 
 class AddExp(Action):
     name = "add_exp"
-    desc = "加修为：每次 CheatOps.AddExp(+1000) 加值法，自动关奖励弹窗"
+    desc = "加修为：exp=要加的修为总量（1000 的倍数，1000~10000；每 1000 调一次 CheatOps.AddExp 加值法），自动关奖励弹窗"
+
+    @staticmethod
+    def _times(args) -> int | None:
+        """兼容两种直觉：exp/n=总量(1000 倍数) 或 次数(1..10)。"""
+        v = args.get("exp", args.get("n", 1))
+        if isinstance(v, bool) or not isinstance(v, int) or v <= 0:
+            return None
+        if v >= 1000:
+            return v // 1000 if v % 1000 == 0 and v // 1000 <= 10 else None
+        if 1 <= v <= 10:
+            return v
+        return None
 
     def afford(self, ctx):
         b = ctx.ob["raw"].get("battle") or {}
@@ -167,22 +221,23 @@ class AddExp(Action):
         if b.get("isBattle") or d.get("active"):
             return None
         xw = ctx.view.get("xiuwei")
-        if xw and xw[0] >= xw[1]:
+        if not xw:
+            return None  # 修为读不到：先 open_upgrade（按 J）读出 a/b
+        if xw[0] >= xw[1]:
             return None
-        n = 1
-        if xw and xw[1]:
-            n = max(1, math.ceil((xw[1] - xw[0]) / 1000))
-        why = f"修为未满 {xw}" if xw else "修为未知，先加 1000 观察"
-        return {"action": self.name, "args": {"n": min(n, 10)}, "why": why}
+        n = max(1, math.ceil((xw[1] - xw[0]) / 1000))
+        return {"action": self.name, "args": {"exp": min(n, 10) * 1000},
+                "why": f"修为未满 {xw[0]}/{xw[1]}，差 {xw[1] - xw[0]}"}
 
     def validate(self, args):
-        n = args.get("n", 1)
-        if isinstance(n, bool) or not isinstance(n, int) or not (1 <= n <= 10):
-            return "n 需为 1..10 的整数"
+        if self._times(args) is None:
+            return "exp 需为修为总量（1000 的倍数，1000~10000；也可填次数 1..10）"
         return None
 
     def run(self, ctx, args):
-        n = int(args.get("n", 1))
+        n = self._times(args)
+        if n is None:
+            return err(E_INVALID_ARG, "exp 参数无效")
         for _ in range(n):
             r = ctx.bridge.cmd("invoke", {"targetKind": "static", "typeName": "CheatOps",
                                            "method": "AddExp", "args": [1000]})
@@ -541,7 +596,7 @@ class SearchItem(Action):
 
 class OpenUpgrade(Action):
     name = "open_upgrade"
-    desc = "点 HUD 修为按钮（btnUpLev）打开突破界面；不可见时先按 J 打开逆天改命面板"
+    desc = "读修为+开突破：聚焦游戏→关暂停菜单→按 J 开面板读修为 a/b；满则点修为按钮，未满只报数值"
 
     def afford(self, ctx):
         st = ctx.ob["raw"].get("state") or {}
@@ -563,21 +618,37 @@ class OpenUpgrade(Action):
         return None, None
 
     def run(self, ctx, args):
+        focus_game()
+        if game_menu_open(ctx.bridge):
+            try:
+                import pyautogui
+                pyautogui.press("esc")
+                time.sleep(1.2)
+            except Exception as exc:  # noqa: BLE001
+                return err(E_STEP_FAILED, f"关暂停菜单失败: {exc}")
         u, e = self._xiuwei_btn(ctx.bridge)
         if not e:
             try:
                 import pyautogui
                 pyautogui.press("j")
-                time.sleep(1.6)
+                time.sleep(1.8)
             except Exception as exc:  # noqa: BLE001
                 return err(E_STEP_FAILED, f"按 J 失败: {exc}")
             u, e = self._xiuwei_btn(ctx.bridge)
         if not e:
-            return err(E_NOT_FOUND, "找不到修为按钮 btnUpLev")
+            return err(E_NOT_FOUND, "按 J 后仍找不到修为按钮（面板没开？）")
+        t = (e.get("text") or "").replace(" ", "")
+        try:
+            ab = t.replace("修为：", "").replace("修为:", "").split("/")
+            a, b = int(ab[0]), int(ab[1])
+        except Exception:
+            return err(E_STEP_FAILED, f"修为文本解析失败: {t!r}")
+        if a < b:
+            return ok(xiuwei=[a, b], opened=False, note=f"修为 {a}/{b} 未满，先 add_exp")
         r = click(ctx.bridge, u, e, 2.0)
         if not is_cmd_ok(r):
             return err(E_STEP_FAILED, "点击修为按钮失败")
-        return ok(opened=active_ui_names(ctx.bridge))
+        return ok(xiuwei=[a, b], opened=True, opened_uis=active_ui_names(ctx.bridge))
 
 
 class SelectMethod(Action):
@@ -766,6 +837,15 @@ class CloseUI(Action):
     def run(self, ctx, args):
         r = ctx.bridge.cmd("close_all_ui")
         time.sleep(1.0)
+        if game_menu_open(ctx.bridge):
+            focus_game()
+            try:
+                import pyautogui
+                pyautogui.press("esc")
+                time.sleep(1.0)
+            except Exception:
+                pass
+            return ok(via="esc")
         return ok() if is_cmd_ok(r) else err(E_STEP_FAILED, "close_all_ui 失败")
 
 
@@ -780,6 +860,7 @@ class SaveGame(Action):
         return None
 
     def run(self, ctx, args):
+        focus_game()
         try:
             import pyautogui
             pyautogui.press("esc")

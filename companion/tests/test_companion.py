@@ -237,3 +237,19 @@ def test_proactive_cooldown(monkeypatch):
     asyncio.run(svc.maybe_proactive([{"type": "hp_low", "data": {}}]))
     asyncio.run(svc.maybe_proactive([{"type": "hp_low", "data": {}}]))
     assert llm.calls == 1  # 第二次被全局间隔节流
+
+
+def test_dashboard_endpoint(monkeypatch, tmp_path):
+    from companion import agent as agent_mod
+    from companion import memory as memory_mod
+    monkeypatch.setattr(agent_mod, "AUDIT_DIR", tmp_path)
+    monkeypatch.setattr(memory_mod, "MEMORY_PATH", tmp_path / "memory.json")
+    _, client = make_client()
+    with client:
+        r = client.get("/api/dashboard")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["ok"] is True and body["connected"] is False
+        assert "quests" in body and "bag" in body and "uis" in body
+        assert body["phase"] in ("map", "ui_block", "battle")
+        assert body["agent"] is None and body["memory"] == {}

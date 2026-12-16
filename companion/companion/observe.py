@@ -58,6 +58,21 @@ def build_observe(bridge, pb: dict) -> dict:
                     break
         if xiuwei:
             break
+    if not xiuwei:  # 再扫 ui_list 的 texts（有些界面把修为放纯文本里）
+        for u in uil:
+            if not u.get("active"):
+                continue
+            for t in u.get("texts") or []:
+                ts = str(t).replace(" ", "")
+                if ts.startswith("修为：") or ts.startswith("修为:"):
+                    try:
+                        ab = ts.replace("修为：", "").replace("修为:", "").split("/")
+                        xiuwei = [int(ab[0]), int(ab[1])]
+                        break
+                    except Exception:
+                        pass
+            if xiuwei:
+                break
 
     names = [(u.get("uiName") or u.get("type") or "") for u in uil if u.get("active")]
     if btl.get("isBattle") or st.get("scene") == "Battle":
@@ -65,7 +80,8 @@ def build_observe(bridge, pb: dict) -> dict:
     elif dlg.get("active"):
         phase = "dialogue"
     elif any(ui_key(n).startswith(BLOCKING_UIS) for n in names):
-        phase = "ui"
+        blocking = [ui_key(n) for n in names if ui_key(n).startswith(BLOCKING_UIS)]
+        phase = "ui:" + "+".join(blocking[:2])
     elif st.get("uiBlocking"):
         phase = "ui_block"
     else:
@@ -83,6 +99,8 @@ def build_observe(bridge, pb: dict) -> dict:
             break
     if any(ui_key(n).startswith("BattleEnd") for n in names):
         alerts.append({"kind": "battle_end", "text": "战斗概况待确认"})
+    if any("陷入瓶颈" in str(t) for u in uil if u.get("active") for t in (u.get("texts") or [])):
+        alerts.append({"kind": "bottleneck", "text": "陷入瓶颈=修为已满：open_upgrade 读修为并按提示突破"})
 
     uis_view = []
     for u in uil:
@@ -95,7 +113,18 @@ def build_observe(bridge, pb: dict) -> dict:
                 label = str(e.get("text") or "")[:20] or (e.get("path") or "")[-24:]
                 elements.append(f"[{e.get('kind')}]{label}")
         cap = 30 if (n or "").startswith(("UpGrade", "PropSelect")) else 16
-        uis_view.append({"ui": n, "texts": _txtcap(u.get("texts"), cap), "elements": elements[:18]})
+        texts = _txtcap(u.get("texts"), cap)
+        if n == "MapMain":
+            # HUD 文本百余条：前 18 条 + 关键词过滤（境界/瓶颈/任务等），否则重要信息被截掉
+            texts = _txtcap(u.get("texts"), 18)
+            for t in u.get("texts") or []:
+                if len(texts) >= 40:
+                    break
+                s = str(t)
+                if any(k in s for k in ("修为", "瓶颈", "炼气", "筑基", "结晶", "金丹",
+                                        "突破", "任务", "本月")) and s not in texts:
+                    texts.append(s[:40])
+        uis_view.append({"ui": n, "texts": texts, "elements": elements[:18]})
 
     q0 = quests[0] if quests else {}
     dx, dy = q0.get("destX"), q0.get("destY")

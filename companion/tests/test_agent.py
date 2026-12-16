@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""agent 层测试：observe / catalog / protocol / runner（全部用假桥接，不碰真游戏）。"""
-import sys
+"""agent 层测试：observe / catalog / protocol / runner / memory / 审计（假桥接，不碰真游戏与真实文件）。"""
 import json
+import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -22,6 +22,9 @@ STATE = {
     "movement": {"active": False, "targetX": 0, "targetY": 0, "status": "idle", "error": ""},
     "uiBlocking": False, "battleActive": False,
 }
+
+XIUWEI_BTN = {"kind": "button", "active": True, "interactable": True,
+              "text": "修为：1000/2346", "path": "Image/G:srInfo/G:btnUpLev"}
 
 
 class FakeSync:
@@ -66,11 +69,30 @@ def make_ctx(fb=None):
     return fb, catalog.Ctx(fb, ob, PB), ob
 
 
+def _iso(monkeypatch, tmp_path):
+    """隔离真实 agent_runs/ 与 memory.json，防止测试污染仓库文件。"""
+    from companion import agent as agent_mod
+    from companion import memory as memory_mod
+    monkeypatch.setattr(agent_mod, "AUDIT_DIR", tmp_path)
+    monkeypatch.setattr(memory_mod, "MEMORY_PATH", tmp_path / "memory.json")
+
+
+def _mk_runner(fb, reply, **kw):
+    cfg = CompanionConfig()
+    cfg.llm.base_url = "http://x"
+    cfg.llm.model = "m"
+    return AgentRunner(cfg, bridge=fb, llm_chat=lambda m: reply, pb=PB,
+                       agent_cfg=AgentConfig(step_gap_sec=0), **kw)
+
+
 def test_playbook_loads():
-    assert PB["version"] == 2
+    assert PB["version"] == 3
     assert "突破筑基境" in PB["quest_hints"]
     assert PB["grades"]["9"] == "结晶初期"
     assert PB["pitfalls"] and PB["rules"]
+    # 场景手册：每个场景能做什么
+    scenes = dict(PB["scenes"])
+    assert "map" in scenes and "ui:UpGrade" in scenes and "bottleneck(修为已满)" in scenes
     # 知识库不写死材料/丹药 ID：以游戏实际提示 + 记忆模块为准
     assert "5031726" not in json.dumps(PB, ensure_ascii=False)
     assert "1011476" not in json.dumps(PB, ensure_ascii=False)
@@ -90,16 +112,43 @@ def test_observe_view_and_xiuwei():
     assert "complete_stuck_quest" in ob["view"]["hint"]
 
 
+def test_observe_texts_xiuwei_and_bottleneck():
+    fb = FakeSync()
+    fb.list_uis = [{"uiName": "UIMapMain", "active": True,
+                    "texts": ["陷入瓶颈", "炼气中期", "修为：2346/2346"], "elements": []}]
+    ob = build_observe(fb, PB)
+    assert ob["view"]["xiuwei"] == [2346, 2346]  # texts 里也能读修为
+    assert any(a["kind"] == "bottleneck" for a in ob["view"]["alerts"])
+
+
 def test_affordances_and_add_exp_execute():
-    fb, ctx, ob = make_ctx()
+    fb = FakeSync()
+    fb.snap_uis = [{"type": "UIMapMain", "active": True, "texts": [],
+                    "elements": [dict(XIUWEI_BTN)]}]
+    ob = build_observe(fb, PB)
+    ctx = catalog.Ctx(fb, ob, PB)
     affs = catalog.affordances(ctx)
     names = [a["action"] for a in affs]
     assert "add_exp" in names and "complete_stuck_quest" in names and "go" in names
+    add = next(a for a in affs if a["action"] == "add_exp")
+    assert add["args"]["exp"] == 2000  # 差 1346 → 向上取整 2000
     res = catalog.execute(ctx, "add_exp", {"n": 2})
     assert res.ok is True
     invokes = [c for c in fb.calls if c[0] == "invoke"]
     assert len(invokes) == 2
     assert all(c[1]["method"] == "AddExp" and c[1]["args"] == [1000] for c in invokes)
+    # 模型直觉：传总量也接受（1000 倍数 → 次数；非 1000 倍数拒绝）
+    assert catalog.execute(ctx, "add_exp", {"exp": 3000}).ok is True
+    assert len([c for c in fb.calls if c[0] == "invoke"]) == 5
+    assert catalog.execute(ctx, "add_exp", {"n": 1000}).ok is True      # n=1000 → 1 次
+    assert catalog.execute(ctx, "add_exp", {"n": 500}).code == catalog.E_INVALID_ARG
+    assert catalog.execute(ctx, "add_exp", {"n": 0}).code == catalog.E_INVALID_ARG
+
+
+def test_add_exp_not_offered_when_xiuwei_unknown():
+    fb, ctx, _ = make_ctx()  # 无修为元素 → 观测不到
+    names = [a["action"] for a in catalog.affordances(ctx)]
+    assert "add_exp" not in names  # 先 open_upgrade 读修为，不许盲加
 
 
 def test_add_exp_not_offered_when_full():
@@ -163,52 +212,77 @@ def test_protocol_parse_variants():
     assert parse("2", AFFS, menu_mode=True)["action"] == "go"
 
 
-def test_agent_step_executes_llm_choice():
-    cfg = CompanionConfig()
-    cfg.llm.base_url = "http://x"
-    cfg.llm.model = "m"
+def test_prompts_contain_scenes_and_state():
+    view = {"phase": "map", "quest": {"title": "击杀树妖"}}
+    sysp = system_prompt("推进主线", "提示文本", ["坑1"], [["map", "可自由行动"], ["battle", "撑倒计时"]])
+    assert "只输出一行 JSON" in sysp and "坑1" in sysp and "推进主线" in sysp
+    assert "场景手册" in sysp and "撑倒计时" in sysp
+    usr = user_prompt(view, AFFS, [{"action": "x", "ok": True, "code": "", "msg": ""}])
+    assert "可用动作" in usr and "击杀树妖" in usr
+
+
+def test_agent_step_executes_llm_choice(tmp_path, monkeypatch):
+    _iso(monkeypatch, tmp_path)
     fb = FakeSync()
-    runner = AgentRunner(cfg, bridge=fb,
-                         llm_chat=lambda msgs: '{"action":"add_exp","args":{"n":1},"reason":"补修为"}',
-                         pb=PB, agent_cfg=AgentConfig(step_gap_sec=0))
+    fb.snap_uis = [{"type": "UIMapMain", "active": True, "texts": [],
+                    "elements": [dict(XIUWEI_BTN)]}]
+    runner = _mk_runner(fb, '{"action":"add_exp","args":{"exp":1000},"reason":"补修为"}')
     out = runner.step("推进主线")
     assert out["result"]["ok"] is True
     assert any(c[0] == "invoke" for c in fb.calls)
     assert runner.history[-1]["ok"] is True
 
 
-def test_agent_rejects_offlist_action():
-    cfg = CompanionConfig()
-    cfg.llm.base_url = "http://x"
-    cfg.llm.model = "m"
+def test_agent_rejects_offlist_action(tmp_path, monkeypatch):
+    _iso(monkeypatch, tmp_path)
     fb = FakeSync()
     fb.is_battle = True  # 战斗中 add_exp 不可用
-    runner = AgentRunner(cfg, bridge=fb,
-                         llm_chat=lambda msgs: '{"action":"add_exp","args":{"n":1},"reason":"x"}',
-                         pb=PB, agent_cfg=AgentConfig(step_gap_sec=0))
+    runner = _mk_runner(fb, '{"action":"add_exp","args":{"exp":1000},"reason":"x"}')
     out = runner.step("g")
     assert out["result"]["ok"] is False
     assert out["result"]["code"] == "E_INVALID_ARG"
     assert not any(c[0] == "invoke" for c in fb.calls)
 
 
-def test_agent_finish_stops_loop():
-    cfg = CompanionConfig()
-    cfg.llm.base_url = "http://x"
-    cfg.llm.model = "m"
-    runner = AgentRunner(cfg, bridge=FakeSync(),
-                         llm_chat=lambda msgs: '{"action":"finish","args":{},"reason":"完成"}',
-                         pb=PB, agent_cfg=AgentConfig(step_gap_sec=0))
+def test_agent_finish_stops_loop(tmp_path, monkeypatch):
+    _iso(monkeypatch, tmp_path)
+    runner = _mk_runner(FakeSync(), '{"action":"finish","args":{},"reason":"完成"}')
     summary = runner.run("g", max_steps=5)
     assert summary["stopped"] == "finish" and summary["steps"] == 1
 
 
-def test_prompts_contain_state_and_single_system():
-    view = {"phase": "map", "quest": {"title": "击杀树妖"}}
-    sysp = system_prompt("推进主线", "提示文本", ["坑1"])
-    assert "只输出一行 JSON" in sysp and "坑1" in sysp and "推进主线" in sysp
-    usr = user_prompt(view, AFFS, [{"action": "x", "ok": True, "code": "", "msg": ""}])
-    assert "可用动作" in usr and "击杀树妖" in usr
+def test_loop_guard_stops_repeated_action(tmp_path, monkeypatch):
+    """同 (action,args) 连做 4 次即停（防 30 连加修为事故重演）。"""
+    _iso(monkeypatch, tmp_path)
+    fb = FakeSync()
+    fb.snap_uis = [{"type": "UIMapMain", "active": True, "texts": [],
+                    "elements": [dict(XIUWEI_BTN)]}]
+    runner = _mk_runner(fb, '{"action":"add_exp","args":{"exp":1000},"reason":"补"}')
+    summary = runner.run("g", max_steps=10)
+    assert summary["stopped"] == "loop" and summary["steps"] == 4
+    lines = (tmp_path / runner._audit_file.name).read_text(encoding="utf-8").strip().splitlines()
+    assert json.loads(lines[0])["type"] == "run"  # 运行头部（goal/model/bridge）
+    assert json.loads(lines[-1])["type"] == "step"
+
+
+def test_audit_records_read_and_output(tmp_path, monkeypatch):
+    """事后检查：审计必须记录模型读了哪些数据、原样输出了什么。"""
+    _iso(monkeypatch, tmp_path)
+    fb = FakeSync()
+    fb.snap_uis = [{"type": "UIMapMain", "active": True, "texts": [],
+                    "elements": [dict(XIUWEI_BTN)]}]
+    runner = _mk_runner(fb, '{"action":"add_exp","args":{"exp":1000},"reason":"补修为"}')
+    out = runner.step("g")
+    assert out["result"]["ok"] is True
+    files = list(tmp_path.glob("run_*.jsonl"))
+    assert len(files) == 1
+    rec = json.loads(files[0].read_text(encoding="utf-8").strip().splitlines()[-1])
+    assert rec["type"] == "step"
+    assert rec["read"]["view"]["quest"]["title"] == "击杀树妖"          # 读了什么
+    assert any(a["action"] == "add_exp" for a in rec["read"]["affordances"])
+    assert "补修为" in rec["llm_raw"]                                     # 原样输出
+    assert rec["choice"]["action"] == "add_exp"
+    assert rec["latency_ms"] >= 0
 
 
 def test_memory_roundtrip(tmp_path, monkeypatch):
@@ -241,10 +315,6 @@ def test_agent_observe_injects_memory(tmp_path, monkeypatch):
     from companion import memory
     monkeypatch.setattr(memory, "MEMORY_PATH", tmp_path / "memory.json")
     memory.remember("结晶·材料", "待探索")
-    cfg = CompanionConfig()
-    cfg.llm.base_url = "http://x"
-    cfg.llm.model = "m"
-    runner = AgentRunner(cfg, bridge=FakeSync(), llm_chat=lambda m: "", pb=PB,
-                         agent_cfg=AgentConfig(step_gap_sec=0))
+    runner = _mk_runner(FakeSync(), "")
     ob = runner.observe()
     assert ob["view"]["memory"]["memo"]["结晶·材料"] == "待探索"

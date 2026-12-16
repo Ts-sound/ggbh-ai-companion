@@ -80,16 +80,21 @@ class AgentRunner:
     def step(self, goal: str) -> dict:
         ob = self.observe()
         if not ob["raw"].get("state"):
+            result = {"action": None, "args": {}, "ok": False,
+                      "code": "E_BRIDGE_DOWN", "msg": "桥接无响应"}
+            self._audit(ob, [], "", None, result, 0)
             return {"observe": ob["view"], "affordances": [], "raw_llm": "", "choice": None,
-                    "result": {"action": None, "args": {}, "ok": False,
-                               "code": "E_BRIDGE_DOWN", "msg": "桥接无响应"}}
+                    "result": result}
         affs = ob.get("affordances") or []
-        sys_p = system_prompt(goal, ob["view"].get("hint") or "", self.pb.get("pitfalls") or [])
+        sys_p = system_prompt(goal, ob["view"].get("hint") or "", self.pb.get("pitfalls") or [],
+                              self.pb.get("scenes") or [])
         if self.acfg.menu_mode:
             usr_p = render_menu(ob["view"], affs)
         else:
             usr_p = user_prompt(ob["view"], affs, self.history)
+        t0 = time.time()
         raw = self.llm_chat([{"role": "system", "content": sys_p}, {"role": "user", "content": usr_p}])
+        latency_ms = int((time.time() - t0) * 1000)
         choice = parse(raw, affs, menu_mode=self.acfg.menu_mode)
 
         if choice is None:
@@ -117,7 +122,7 @@ class AgentRunner:
                            "grade": ob["view"].get("grade"),
                            "quest": (ob["view"].get("quest") or {}).get("title"),
                            "result": result})
-        self._audit(ob, result, raw)
+        self._audit(ob, affs, raw, choice, result, latency_ms)
         self._rate_guard()
         time.sleep(self.acfg.step_gap_sec)
         return {"observe": ob["view"], "affordances": affs, "raw_llm": raw,
@@ -127,6 +132,9 @@ class AgentRunner:
     def run(self, goal: str, max_steps=None, on_step=None) -> dict:
         n = max_steps or self.acfg.max_steps
         stopped, steps = "max_steps", 0
+        self._audit_line({"type": "run", "t": time.strftime("%Y-%m-%d %H:%M:%S"),
+                          "goal": goal, "max_steps": n, "menu_mode": self.acfg.menu_mode,
+                          "model": self.cfg.llm.model, "bridge": self.cfg.bridge_url})
         for i in range(n):
             out = self.step(goal)
             steps = i + 1
@@ -142,6 +150,13 @@ class AgentRunner:
             if r.get("code") == "E_BRIDGE_DOWN":
                 stopped = "bridge_down"
                 break
+            if steps >= 4:
+                keys = {(s["result"].get("action"),
+                         json.dumps(s["result"].get("args") or {}, sort_keys=True, ensure_ascii=False))
+                        for s in self.steps[-4:]}
+                if len(keys) == 1 and next(iter(keys))[0] is not None:
+                    stopped = "loop"
+                    break
             recent = self.history[-3:]
             if len(recent) >= 3 and all(
                     not h.get("ok") and h.get("code") in ("E_PARSE", "E_INVALID_ARG") for h in recent):
@@ -164,13 +179,19 @@ class AgentRunner:
         if len(window) > self.acfg.rate_per_min:
             time.sleep(2.0)
 
-    def _audit(self, ob, result, raw) -> None:
+    def _audit_line(self, rec: dict) -> None:
         try:
-            rec = {"t": time.strftime("%H:%M:%S"), "phase": ob["view"].get("phase"),
-                   "action": result.get("action"), "args": result.get("args"),
-                   "ok": result.get("ok"), "code": result.get("code"),
-                   "msg": result.get("msg"), "llm": (raw or "")[:200]}
             with self._audit_file.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         except Exception:
             pass
+
+    def _audit(self, ob, affs, raw, choice, result, latency_ms) -> None:
+        """事后检查记录：模型读了哪些数据 / 原样输出什么 / 解析与执行结果。"""
+        self._audit_line({
+            "type": "step", "t": time.strftime("%H:%M:%S"),
+            "phase": ob["view"].get("phase"), "latency_ms": latency_ms,
+            "read": {"view": ob["view"], "affordances": affs, "history_tail": self.history[-8:]},
+            "llm_raw": (raw or "")[:2000],
+            "choice": choice, "result": result,
+        })

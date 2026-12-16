@@ -12,8 +12,14 @@
   <div id="statusbar" class="statusbar">连接中…</div>
 </header>
 <main>
-  <section id="chat" class="chat" aria-live="polite"></section>
-  <section id="suggestion" class="suggestion hidden"></section>
+  <section id="dashboard" class="dashboard">
+    <div class="dhead"><span>实时观测</span><span id="dupdated" class="dupdated"></span></div>
+    <div id="dcards" class="dcards"><div class="dempty">等待游戏数据…</div></div>
+  </section>
+  <div class="rightpane">
+    <section id="chat" class="chat" aria-live="polite"></section>
+    <section id="suggestion" class="suggestion hidden"></section>
+  </div>
 </main>
 <form id="composer">
   <input id="input" type="text" placeholder="输入消息，Enter 发送…" autocomplete="off" maxlength="4000" />

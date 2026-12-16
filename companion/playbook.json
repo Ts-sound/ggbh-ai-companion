@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "grades": {
     "1": "炼气初期", "2": "炼气中期", "3": "炼气后期",
     "4": "筑基初期(人道)", "6": "筑基初期(天道)", "7": "筑基中期", "8": "筑基后期",
@@ -11,14 +11,31 @@
     "修为只用 AddExp +1000 加值法，不直接改数值",
     "一切需求以游戏界面实际文本为准：材料/丹药名字从任务 desc 和突破界面 texts 读，ID 用 search_item 查"
   ],
+  "scenes": [
+    ["map", "地图上自由行动：go(任务目的地)/add_exp(修为已知未满时)/use_pill/add_materials/open_upgrade/save_game/search_item"],
+    ["ui_block", "被UI挡住（多为失焦自动弹的暂停菜单 GameMemu 或弹窗）：close_ui/confirm_popup/close_tip"],
+    ["dialogue", "对话中：advance 推进 / pick_option 选选项（只信 visibleTexts）"],
+    ["ui:PropSelect", "选择道具（任务交付 或 「请选择一颗X丸」提示）：submit_quest_item；若是丹药提示则直接 use_pill（search_item 查 ID）"],
+    ["ui:UpGrade", "突破方式选择：select_method(选天道等最优方式) → 材料不足先 search_item/add_materials → quick_fill → 确认成功率 → do_breakthrough"],
+    ["ui:UpGradeAttr", "选择逆天改命气运：select_fate(choice=界面文本，选完 remember 记录)"],
+    ["ui:FateFeatureTip", "气运/奖励说明面板：close_tip"],
+    ["ui:GetReward", "奖励/属性变化面板：close_tip 或 advance"],
+    ["ui:DramaFortuitous", "天劫/奇遇剧情：battle_survive（殊死一搏→开始战斗→撑倒计时）"],
+    ["battle", "战斗中：battle_survive；敌人打不死就撑倒计时，别恋战"],
+    ["ui:BattleEnd", "战斗概况：advance 点确定（「确 定」带空格，动作内部已处理）"],
+    ["bottleneck(修为已满)", "陷入瓶颈=修为已满：open_upgrade（读修为并点修为按钮）→ 按游戏提示 use_pill 补小境界或进 UpGrade 突破"]
+  ],
   "quest_hints": {
     "击杀树妖": "调试存档死档任务：用 complete_stuck_quest 推进（allTask[0].TaskComplete，仅此任务允许）。",
     "提交树妖魂珠": "按任务 desc 确认要交的物品名，search_item 查 ID 后 add_materials；go 到任务目的地；出现「给予材料」面板后 submit_quest_item；再 advance 推进剧情。学会的东西用 remember 记进笔记。",
-    "突破筑基境": "流程：1) add_exp 直到 observe.xiuwei a==b（未知就先加 1000 再看）；2) 游戏提示「请选择一颗X丸」时：search_item name=X丸 记下 ID → use_pill；3) open_upgrade；4) 读 UpGrade 界面 texts 选最高方式（天道）→ select_method；5) 界面文本里读材料需求名，逐个 search_item 查 ID → add_materials，并用 remember 记成笔记（如 key=筑基·材料）；6) 若界面有成功率/丹药槽：search_item 查该丹药系列，选最高品（一品）→ add_materials；7) quick_fill；8) 确认成功率接近 80%；9) do_breakthrough；10) 天劫用 battle_survive 撑倒计时；11) UpGradeAttr 出现后 select_fate（按界面选项自己判断，用 remember 记下选了什么）；12) close_tip。",
-    "突破结晶境": "同筑基流程：修为满 → 游戏提示的X丸（search_item 查 ID → use_pill）→ open_upgrade → 读界面材料/丹药需求（search_item 发现 → add_materials → remember 记笔记）→ 选最高方式 → quick_fill → 确认成功率 → do_breakthrough → battle_survive → select_fate → close_tip。",
+    "突破筑基境": "流程：1) open_upgrade 读修为（它会自动按 J；修为 a/b 只在 J 面板里，HUD 不显示）→ 2) 未满则 add_exp（exp=差值向上取整到 1000 倍数）→ 3) 修为满后再 open_upgrade 点修为按钮 → 游戏提示「请选择一颗X丸」时：search_item name=X丸 记下 ID → use_pill → 4) 再 open_upgrade → UpGrade 界面 texts 里读方式名，选最高（天道）select_method → 5) 界面文本读材料需求名，逐个 search_item 查 ID → add_materials，并用 remember 记成笔记 → 6) 若有成功率/丹药槽：search_item 查该丹药系列选最高品（一品）→ add_materials → 7) quick_fill → 8) 确认成功率接近 80% → 9) do_breakthrough → 10) 天劫用 battle_survive → 11) UpGradeAttr 出现后 select_fate（按界面选项判断，remember 记下选择）→ 12) close_tip → 目标达成 finish。",
+    "突破结晶境": "同筑基流程：open_upgrade 读修为 → 满后按游戏提示的X丸（search_item 查 ID → use_pill）补小境界 → open_upgrade → UpGrade 读材料/丹药需求（search_item 发现 → add_materials → remember）→ 选最高方式 → quick_fill → 确认成功率 → do_breakthrough → battle_survive → select_fate → close_tip。",
     "突破金丹境": "同筑基/结晶流程：修为满 → 按游戏提示补小境界（search_item 查X丸 ID → use_pill）→ open_upgrade → 读金丹材料需求（search_item 发现 → add_materials → remember）→ 突破丹选最高品 → quick_fill → 确认成功率 → do_breakthrough → battle_survive → select_fate → close_tip。每一步的发现都 remember 进笔记，笔记里已有的直接复用。"
   },
   "pitfalls": [
+    "修为 a/b 只在按 J 的逆天改命面板里读得到（MapMain HUD 不显示修为，只显示「陷入瓶颈」）；读不到修为时先 open_upgrade",
+    "键盘操作（J/ESC）只对前台窗口生效（动作内部已自动切前台）；游戏失焦会自动弹暂停菜单 GameMemu → uiBlocking=true → 先 close_ui",
+    "xiuwei 读不到时禁止盲目 add_exp：先 open_upgrade 读出 a/b（同动作连做 4 次会被循环护栏停下）",
     "丹药不走选择界面：直接 use_pill（内部 use_item）；PropSelect 对丹药无效",
     "圆形「突破」按钮不在任何清单：open_upgrade 用修为数字按钮 btnUpLev 替代",
     "天劫战斗敌人打不死：battle_survive 轮换技能撑倒计时即可",
